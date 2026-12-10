@@ -1,4 +1,21 @@
 
+"use client";
+
+import { useEffect, useState } from "react";
+
+type Task = {
+  id: number;
+  title: string;
+  category: string;
+  status: string;
+};
+
+const initialTasks: Task[] = [
+  { id: 1, title: "تأسيس موقع Mohamed OS", category: "النظام", status: "قيد التنفيذ" },
+  { id: 2, title: "ربط مستودع GitHub", category: "التطوير", status: "مكتمل" },
+  { id: 3, title: "تجهيز نظام n8n", category: "الأتمتة", status: "قادم" },
+];
+
 const sections = [
   { icon: "🎮", title: "مشاريعي", desc: "Star Career وإدارة المشاريع", color: "bg-blue-50 text-blue-700" },
   { icon: "🤖", title: "فريق الذكاء الاصطناعي", desc: "المساعدون والمهام والتقارير", color: "bg-violet-50 text-violet-700" },
@@ -8,13 +25,67 @@ const sections = [
   { icon: "📅", title: "الحياة اليومية", desc: "المواعيد والأهداف الشخصية", color: "bg-cyan-50 text-cyan-700" },
 ];
 
-const tasks = [
-  { title: "تأسيس موقع Mohamed OS", category: "النظام", status: "قيد التنفيذ", color: "bg-blue-100 text-blue-700" },
-  { title: "ربط مستودع GitHub", category: "التطوير", status: "مكتمل", color: "bg-emerald-100 text-emerald-700" },
-  { title: "تجهيز نظام n8n", category: "الأتمتة", status: "قادم", color: "bg-amber-100 text-amber-700" },
-];
+function statusStyle(status: string) {
+  if (status === "مكتمل") return "bg-emerald-100 text-emerald-700";
+  if (status === "قيد التنفيذ") return "bg-blue-100 text-blue-700";
+  return "bg-amber-100 text-amber-700";
+}
 
 export default function Home() {
+  const [tasks, setTasks] = useState<Task[]>(initialTasks);
+  const [loaded, setLoaded] = useState(false);
+  const [newTitle, setNewTitle] = useState("");
+  const [newCategory, setNewCategory] = useState("النظام");
+  const [newStatus, setNewStatus] = useState("قادم");
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("mohamed-os-tasks");
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) setTasks(parsed);
+      }
+    } catch {
+      console.error("تعذر تحميل المهام المحفوظة");
+    }
+    setLoaded(true);
+  }, []);
+
+  useEffect(() => {
+    if (loaded) {
+      localStorage.setItem("mohamed-os-tasks", JSON.stringify(tasks));
+    }
+  }, [tasks, loaded]);
+
+  function addTask(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!newTitle.trim()) return;
+
+    const task: Task = {
+      id: Date.now(),
+      title: newTitle.trim(),
+      category: newCategory,
+      status: newStatus,
+    };
+
+    setTasks((current) => [...current, task]);
+    setNewTitle("");
+    setNewStatus("قادم");
+  }
+
+  function changeStatus(id: number, status: string) {
+    setTasks((current) =>
+      current.map((task) => task.id === id ? { ...task, status } : task)
+    );
+  }
+
+  function deleteTask(id: number) {
+    setTasks((current) => current.filter((task) => task.id !== id));
+  }
+
+  const activeTasks = tasks.filter((task) => task.status === "قيد التنفيذ").length;
+  const completedTasks = tasks.filter((task) => task.status === "مكتمل").length;
+
   return (
     <main dir="rtl" className="min-h-screen bg-slate-50 text-slate-800">
       <div className="flex min-h-screen">
@@ -62,7 +133,7 @@ export default function Home() {
               <p className="mt-3 max-w-xl text-sm leading-7 text-slate-300">Mohamed OS هو مركز إدارة مشاريعك ومهامك ودراستك وعملك، وقاعدة بناء مساعدك الذكي.</p>
               <div className="mt-6 flex flex-wrap gap-3">
                 <a href="#projects" className="rounded-xl bg-white px-5 py-3 text-sm font-bold text-slate-900 hover:bg-slate-200">استكشف أقسام النظام</a>
-                <span className="rounded-xl border border-slate-600 px-5 py-3 text-sm text-slate-300">الإصدار الأول · 0.1</span>
+                <span className="rounded-xl border border-slate-600 px-5 py-3 text-sm text-slate-300">الإصدار الأول · 0.2</span>
               </div>
             </div>
 
@@ -70,7 +141,7 @@ export default function Home() {
               {[
                 { label: "المشاريع", value: "01", icon: "🎯" },
                 { label: "المساعدون", value: "07", icon: "🤖" },
-                { label: "المهام النشطة", value: "01", icon: "📌" },
+                { label: "المهام قيد التنفيذ", value: String(activeTasks).padStart(2, "0"), icon: "📌" },
               ].map((stat) => (
                 <div key={stat.label} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
                   <div className="flex items-center justify-between">
@@ -100,27 +171,89 @@ export default function Home() {
             </div>
 
             <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-              <div className="mb-5 flex items-center justify-between">
+              <div className="mb-5">
+                <h3 className="text-lg font-extrabold">إضافة مهمة جديدة</h3>
+                <p className="mt-1 text-sm text-slate-500">سجّل المهمة التي تريد تنفيذها.</p>
+              </div>
+
+              <form onSubmit={addTask} className="grid grid-cols-1 gap-3 md:grid-cols-4">
+                <input
+                  value={newTitle}
+                  onChange={(e) => setNewTitle(e.target.value)}
+                  placeholder="اكتب اسم المهمة..."
+                  className="rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none focus:border-blue-500 md:col-span-2"
+                  required
+                />
+                <select value={newCategory} onChange={(e) => setNewCategory(e.target.value)} className="rounded-xl border border-slate-200 px-3 py-3 text-sm outline-none">
+                  <option>النظام</option>
+                  <option>التطوير</option>
+                  <option>الأتمتة</option>
+                  <option>Star Career</option>
+                  <option>الدراسة</option>
+                  <option>العمل</option>
+                  <option>شخصي</option>
+                </select>
+                <select value={newStatus} onChange={(e) => setNewStatus(e.target.value)} className="rounded-xl border border-slate-200 px-3 py-3 text-sm outline-none">
+                  <option>قادم</option>
+                  <option>قيد التنفيذ</option>
+                  <option>مكتمل</option>
+                </select>
+                <button type="submit" className="rounded-xl bg-slate-900 px-5 py-3 text-sm font-bold text-white transition hover:bg-slate-700 md:col-span-4">
+                  + إضافة المهمة
+                </button>
+              </form>
+            </div>
+
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+              <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h3 className="text-lg font-extrabold">متابعة التنفيذ</h3>
-                  <p className="mt-1 text-sm text-slate-500">أول مهام تأسيس النظام</p>
+                  <p className="mt-1 text-sm text-slate-500">إدارة ومتابعة جميع مهامك.</p>
                 </div>
-                <span className="rounded-lg bg-slate-100 px-3 py-2 text-xs font-bold">البداية</span>
+                <span className="rounded-lg bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-700">
+                  {completedTasks} مهام مكتملة
+                </span>
               </div>
+
               <div className="space-y-4">
+                {tasks.length === 0 && (
+                  <p className="py-6 text-center text-sm text-slate-400">لا توجد مهام حاليًا. أضف أول مهمة!</p>
+                )}
+
                 {tasks.map((task) => (
-                  <div key={task.title} className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4 last:border-0 last:pb-0">
-                    <div>
+                  <div key={task.id} className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4 last:border-0 last:pb-0">
+                    <div className="min-w-0">
                       <p className="text-sm font-bold">{task.title}</p>
                       <p className="mt-1 text-xs text-slate-400">{task.category}</p>
                     </div>
-                    <span className={`rounded-full px-3 py-2 text-xs font-bold ${task.color}`}>{task.status}</span>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <select
+                        value={task.status}
+                        onChange={(e) => changeStatus(task.id, e.target.value)}
+                        className={`rounded-full border-0 px-3 py-2 text-xs font-bold outline-none ${statusStyle(task.status)}`}
+                      >
+                        <option>قادم</option>
+                        <option>قيد التنفيذ</option>
+                        <option>مكتمل</option>
+                      </select>
+
+                      <button
+                        type="button"
+                        onClick={() => deleteTask(task.id)}
+                        className="rounded-lg px-3 py-2 text-xs font-bold text-rose-600 hover:bg-rose-50"
+                      >
+                        حذف
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
             </div>
 
-            <footer className="pb-4 text-center text-xs text-slate-400">Mohamed OS · مساحتك الخاصة لإدارة كل شيء</footer>
+            <footer className="pb-4 text-center text-xs text-slate-400">
+              Mohamed OS · مساحتك الخاصة لإدارة كل شيء
+            </footer>
           </div>
         </section>
       </div>
