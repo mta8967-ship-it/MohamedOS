@@ -3,17 +3,33 @@
 
 import { useEffect, useState } from "react";
 
+type Project = {
+  id: number;
+  name: string;
+  description: string;
+  category: string;
+  status: string;
+  priority: string;
+  progress: number;
+};
+
 type Task = {
   id: number;
   title: string;
   category: string;
   status: string;
+  projectId: number | null;
 };
 
 const initialTasks: Task[] = [
-  { id: 1, title: "تأسيس موقع Mohamed OS", category: "النظام", status: "قيد التنفيذ" },
-  { id: 2, title: "ربط مستودع GitHub", category: "التطوير", status: "مكتمل" },
-  { id: 3, title: "تجهيز نظام n8n", category: "الأتمتة", status: "قادم" },
+  { id: 1, title: "تأسيس موقع Mohamed OS", category: "النظام", status: "قيد التنفيذ", projectId: 2 },
+  { id: 2, title: "ربط مستودع GitHub", category: "التطوير", status: "مكتمل", projectId: 2 },
+  { id: 3, title: "تجهيز نظام n8n", category: "الأتمتة", status: "قادم", projectId: 2 },
+];
+
+const initialProjects: Project[] = [
+  { id: 1, name: "Star Career", description: "لعبة كرة قدم ثلاثية الأبعاد.", category: "تطوير الألعاب", status: "قيد التنفيذ", priority: "عالية", progress: 10 },
+  { id: 2, name: "Mohamed OS", description: "نظام إدارة شخصي.", category: "نظام شخصي", status: "قيد التنفيذ", priority: "عالية", progress: 20 },
 ];
 
 const sections = [
@@ -33,29 +49,43 @@ function statusStyle(status: string) {
 
 export default function Home() {
   const [tasks, setTasks] = useState<Task[]>(initialTasks);
+  const [projects, setProjects] = useState<Project[]>(initialProjects);
   const [loaded, setLoaded] = useState(false);
   const [newTitle, setNewTitle] = useState("");
   const [newCategory, setNewCategory] = useState("النظام");
   const [newStatus, setNewStatus] = useState("قادم");
+  const [newProjectId, setNewProjectId] = useState("");
 
   useEffect(() => {
     try {
-      const saved = localStorage.getItem("mohamed-os-tasks");
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) setTasks(parsed);
+      const savedTasks = localStorage.getItem("mohamed-os-tasks");
+      const savedProjects = localStorage.getItem("mohamed-os-projects");
+
+      if (savedTasks) {
+        const parsed = JSON.parse(savedTasks);
+        if (Array.isArray(parsed)) {
+          setTasks(parsed.map((task) => ({
+            ...task,
+            projectId: task.projectId ?? null,
+          })));
+        }
+      }
+
+      if (savedProjects) {
+        const parsed = JSON.parse(savedProjects);
+        if (Array.isArray(parsed)) setProjects(parsed);
       }
     } catch {
-      console.error("تعذر تحميل المهام المحفوظة");
+      console.error("تعذر تحميل البيانات المحفوظة");
     }
     setLoaded(true);
   }, []);
 
   useEffect(() => {
-    if (loaded) {
-      localStorage.setItem("mohamed-os-tasks", JSON.stringify(tasks));
-    }
-  }, [tasks, loaded]);
+    if (!loaded) return;
+    localStorage.setItem("mohamed-os-tasks", JSON.stringify(tasks));
+    localStorage.setItem("mohamed-os-projects", JSON.stringify(projects));
+  }, [tasks, projects, loaded]);
 
   function addTask(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -66,6 +96,7 @@ export default function Home() {
       title: newTitle.trim(),
       category: newCategory,
       status: newStatus,
+      projectId: newProjectId ? Number(newProjectId) : null,
     };
 
     setTasks((current) => [...current, task]);
@@ -99,15 +130,12 @@ export default function Home() {
               </div>
             </div>
           </div>
+
           <p className="mb-3 text-xs font-bold text-slate-400">القائمة الرئيسية</p>
           <nav className="space-y-2">
             {["لوحة التحكم", "مشاريعي", "فريق الذكاء الاصطناعي", "الدراسة والتعلم", "العمل والتطوير", "الميزانية", "الحياة اليومية"].map((item, i) => (
               i === 1 ? (
-                <a
-                  key={item}
-                  href="/projects"
-                  className="flex items-center gap-3 rounded-xl px-3 py-3 text-sm font-semibold text-slate-600 hover:bg-slate-100"
-                >
+                <a key={item} href="/projects" className="flex items-center gap-3 rounded-xl px-3 py-3 text-sm font-semibold text-slate-600 hover:bg-slate-100">
                   <span>{["⌂", "▣", "✧", "▤", "▥", "◉", "▦"][i]}</span>
                   {item}
                 </a>
@@ -119,6 +147,7 @@ export default function Home() {
               )
             ))}
           </nav>
+
           <div className="mt-auto rounded-2xl bg-slate-900 p-4 text-white">
             <p className="font-bold">مساحة واحدة لكل شيء</p>
             <p className="mt-2 text-xs leading-6 text-slate-300">نظامك الشخصي لإدارة المشاريع والتعلم والعمل والحياة اليومية.</p>
@@ -144,14 +173,14 @@ export default function Home() {
               <p className="mt-3 max-w-xl text-sm leading-7 text-slate-300">Mohamed OS هو مركز إدارة مشاريعك ومهامك ودراستك وعملك، وقاعدة بناء مساعدك الذكي.</p>
               <div className="mt-6 flex flex-wrap gap-3">
                 <a href="#projects" className="rounded-xl bg-white px-5 py-3 text-sm font-bold text-slate-900 hover:bg-slate-200">استكشف أقسام النظام</a>
-                <span className="rounded-xl border border-slate-600 px-5 py-3 text-sm text-slate-300">الإصدار الأول · 0.3</span>
+                <span className="rounded-xl border border-slate-600 px-5 py-3 text-sm text-slate-300">الإصدار 0.4</span>
               </div>
             </div>
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
               {[
-                { label: "المشاريع", value: "02", icon: "🎯" },
-                { label: "المساعدون", value: "07", icon: "🤖" },
+                { label: "المشاريع", value: String(projects.length).padStart(2, "0"), icon: "🎯" },
+                { label: "المهام المكتملة", value: String(completedTasks).padStart(2, "0"), icon: "✅" },
                 { label: "المهام قيد التنفيذ", value: String(activeTasks).padStart(2, "0"), icon: "📌" },
               ].map((stat) => (
                 <div key={stat.label} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
@@ -172,11 +201,7 @@ export default function Home() {
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
                 {sections.map((section) => (
                   section.title === "مشاريعي" ? (
-                    <a
-                      key={section.title}
-                      href="/projects"
-                      className="block rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:-translate-y-1 hover:shadow-md"
-                    >
+                    <a key={section.title} href="/projects" className="block rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:-translate-y-1 hover:shadow-md">
                       <div className={`mb-4 flex h-12 w-12 items-center justify-center rounded-xl text-2xl ${section.color}`}>{section.icon}</div>
                       <h4 className="font-extrabold">{section.title}</h4>
                       <p className="mt-2 text-sm text-slate-500">{section.desc}</p>
@@ -197,7 +222,7 @@ export default function Home() {
             <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
               <div className="mb-5">
                 <h3 className="text-lg font-extrabold">إضافة مهمة جديدة</h3>
-                <p className="mt-1 text-sm text-slate-500">سجّل المهمة التي تريد تنفيذها.</p>
+                <p className="mt-1 text-sm text-slate-500">اربط كل مهمة بالمشروع التابع لها.</p>
               </div>
 
               <form onSubmit={addTask} className="grid grid-cols-1 gap-3 md:grid-cols-4">
@@ -217,12 +242,18 @@ export default function Home() {
                   <option>العمل</option>
                   <option>شخصي</option>
                 </select>
-                <select value={newStatus} onChange={(e) => setNewStatus(e.target.value)} className="rounded-xl border border-slate-200 px-3 py-3 text-sm outline-none">
+                <select value={newProjectId} onChange={(e) => setNewProjectId(e.target.value)} className="rounded-xl border border-slate-200 px-3 py-3 text-sm outline-none">
+                  <option value="">بدون مشروع</option>
+                  {projects.map((project) => (
+                    <option key={project.id} value={project.id}>{project.name}</option>
+                  ))}
+                </select>
+                <select value={newStatus} onChange={(e) => setNewStatus(e.target.value)} className="rounded-xl border border-slate-200 px-3 py-3 text-sm outline-none md:col-span-2">
                   <option>قادم</option>
                   <option>قيد التنفيذ</option>
                   <option>مكتمل</option>
                 </select>
-                <button type="submit" className="rounded-xl bg-slate-900 px-5 py-3 text-sm font-bold text-white transition hover:bg-slate-700 md:col-span-4">
+                <button type="submit" className="rounded-xl bg-slate-900 px-5 py-3 text-sm font-bold text-white transition hover:bg-slate-700 md:col-span-2">
                   + إضافة المهمة
                 </button>
               </form>
@@ -232,7 +263,7 @@ export default function Home() {
               <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h3 className="text-lg font-extrabold">متابعة التنفيذ</h3>
-                  <p className="mt-1 text-sm text-slate-500">إدارة ومتابعة جميع مهامك.</p>
+                  <p className="mt-1 text-sm text-slate-500">مهامك وحالة كل مهمة والمشروع التابع لها.</p>
                 </div>
                 <span className="rounded-lg bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-700">
                   {completedTasks} مهام مكتملة
@@ -244,39 +275,45 @@ export default function Home() {
                   <p className="py-6 text-center text-sm text-slate-400">لا توجد مهام حاليًا. أضف أول مهمة!</p>
                 )}
 
-                {tasks.map((task) => (
-                  <div key={task.id} className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4 last:border-0 last:pb-0">
-                    <div className="min-w-0">
-                      <p className="text-sm font-bold">{task.title}</p>
-                      <p className="mt-1 text-xs text-slate-400">{task.category}</p>
-                    </div>
+                {tasks.map((task) => {
+                  const project = projects.find((item) => item.id === task.projectId);
 
-                    <div className="flex flex-wrap items-center gap-2">
-                      <select
-                        value={task.status}
-                        onChange={(e) => changeStatus(task.id, e.target.value)}
-                        className={`rounded-full border-0 px-3 py-2 text-xs font-bold outline-none ${statusStyle(task.status)}`}
-                      >
-                        <option>قادم</option>
-                        <option>قيد التنفيذ</option>
-                        <option>مكتمل</option>
-                      </select>
+                  return (
+                    <div key={task.id} className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4 last:border-0 last:pb-0">
+                      <div className="min-w-0">
+                        <p className="text-sm font-bold">{task.title}</p>
+                        <p className="mt-1 text-xs text-slate-400">
+                          {task.category} · {project ? project.name : "بدون مشروع"}
+                        </p>
+                      </div>
 
-                      <button
-                        type="button"
-                        onClick={() => deleteTask(task.id)}
-                        className="rounded-lg px-3 py-2 text-xs font-bold text-rose-600 hover:bg-rose-50"
-                      >
-                        حذف
-                      </button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <select
+                          value={task.status}
+                          onChange={(e) => changeStatus(task.id, e.target.value)}
+                          className={`rounded-full border-0 px-3 py-2 text-xs font-bold outline-none ${statusStyle(task.status)}`}
+                        >
+                          <option>قادم</option>
+                          <option>قيد التنفيذ</option>
+                          <option>مكتمل</option>
+                        </select>
+
+                        <button
+                          type="button"
+                          onClick={() => deleteTask(task.id)}
+                          className="rounded-lg px-3 py-2 text-xs font-bold text-rose-600 hover:bg-rose-50"
+                        >
+                          حذف
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
 
             <footer className="pb-4 text-center text-xs text-slate-400">
-              Mohamed OS · مساحتك الخاصة لإدارة كل شيء
+              Mohamed OS · مساحتك الخاصة لإدارة كل شيء · الإصدار 0.4
             </footer>
           </div>
         </section>
