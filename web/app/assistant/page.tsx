@@ -32,10 +32,29 @@ type Task = {
   assignedTo?: number | null;
 };
 
+type TeamMember = {
+  id: number;
+  name: string;
+  role: string;
+  specialty?: string;
+  status?: string;
+  description?: string;
+};
+
 type PendingAction = {
   title: string;
   projectId: number;
   projectName: string;
+};
+
+type PendingTaskEdit = {
+  kind: "status" | "assign";
+  taskId: number;
+  taskTitle: string;
+  projectName: string;
+  newStatus?: string;
+  memberId?: number;
+  memberName?: string;
 };
 
 const CHAT_KEY = "mohamed-os-assistant-chat";
@@ -56,6 +75,19 @@ function readLocalData(key: string): any[] {
   }
 }
 
+// توحيد الكتابة العربية لتسهيل مطابقة الأسماء
+function normalizeArabicText(value: string): string {
+  return value
+    .normalize("NFKC")
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, "")
+    .replace(/[أإآ]/g, "ا")
+    .replace(/ى/g, "ي")
+    .replace(/[：:،,؛;.!؟?()[\]{}"'`]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
 export default function AssistantPage() {
   const [messages, setMessages] = useState<Message[]>([welcome]);
   const [memory, setMemory] = useState<Memory>({
@@ -65,8 +97,12 @@ export default function AssistantPage() {
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [ready, setReady] = useState(false);
+
   const [pendingAction, setPendingAction] =
     useState<PendingAction | null>(null);
+
+  const [pendingEditAction, setPendingEditAction] =
+    useState<PendingTaskEdit | null>(null);
 
   useEffect(() => {
     try {
@@ -111,6 +147,7 @@ export default function AssistantPage() {
     setMessages([welcome]);
     setInput("");
     setPendingAction(null);
+    setPendingEditAction(null);
     localStorage.removeItem(CHAT_KEY);
   }
 
@@ -133,6 +170,7 @@ export default function AssistantPage() {
     ]);
   }
 
+  // إضافة مهمة جديدة بعد موافقة المستخدم
   function confirmAddTask() {
     if (!pendingAction) return;
 
@@ -179,6 +217,76 @@ export default function AssistantPage() {
     addAssistantMessage("تم إلغاء إضافة المهمة. لم يتم تغيير أي بيانات.");
   }
 
+  // تنفيذ تعديل المهمة بعد موافقة المستخدم
+  function confirmTaskEdit() {
+    if (!pendingEditAction) return;
+
+    const tasks: Task[] = readLocalData("mohamed-os-tasks");
+    const team: TeamMember[] = readLocalData("mohamed-os-team");
+
+    const taskIndex = tasks.findIndex(
+      (task) => Number(task.id) === pendingEditAction.taskId
+    );
+
+    if (taskIndex === -1) {
+      addAssistantMessage(
+        "المهمة لم تعد موجودة. لم يتم تنفيذ التعديل."
+      );
+      setPendingEditAction(null);
+      return;
+    }
+
+    const updatedTasks = [...tasks];
+
+    if (pendingEditAction.kind === "status") {
+      updatedTasks[taskIndex] = {
+        ...updatedTasks[taskIndex],
+        status: pendingEditAction.newStatus!,
+      };
+    } else {
+      const memberExists = team.some(
+        (member) =>
+          Number(member.id) === pendingEditAction.memberId
+      );
+
+      if (!memberExists) {
+        addAssistantMessage(
+          "عضو الفريق لم يعد موجودًا. لم يتم تنفيذ الإسناد."
+        );
+        setPendingEditAction(null);
+        return;
+      }
+
+      updatedTasks[taskIndex] = {
+        ...updatedTasks[taskIndex],
+        assignedTo: pendingEditAction.memberId!,
+      };
+    }
+
+    localStorage.setItem(
+      "mohamed-os-tasks",
+      JSON.stringify(updatedTasks)
+    );
+
+    const result =
+      pendingEditAction.kind === "status"
+        ? `تم تغيير حالة المهمة إلى: ${pendingEditAction.newStatus}`
+        : `تم إسناد المهمة إلى: ${pendingEditAction.memberName}`;
+
+    addAssistantMessage(
+      `${result}\nالمهمة: ${pendingEditAction.taskTitle}`
+    );
+
+    setPendingEditAction(null);
+  }
+
+  function cancelTaskEdit() {
+    setPendingEditAction(null);
+    addAssistantMessage(
+      "تم إلغاء التعديل. لم يتم تغيير أي بيانات."
+    );
+  }
+
   async function sendMessage() {
     const text = input.trim();
     if (!text || loading) return;
@@ -193,6 +301,7 @@ export default function AssistantPage() {
       facts: [...memory.facts],
     };
 
+    // حفظ الاسم في الذاكرة
     const nameMatch = text.match(
       /(?:أنا اسمي|انا اسمي|اسمي)\s+([\p{L}]+)/u
     );
@@ -201,6 +310,7 @@ export default function AssistantPage() {
       nextMemory.userName = nameMatch[1];
     }
 
+    // حفظ معلومة جديدة في الذاكرة
     const factMatch = text.match(
       /^(?:افتكر|احفظ|سجل في ذاكرتك)\s*(?:أن|إن)?\s*(.+)$/u
     );
@@ -220,7 +330,163 @@ export default function AssistantPage() {
     setMessages(updatedMessages);
     setInput("");
 
-    // التعرف على أمر إضافة مهمة
+    // =========================================
+    // 1. تغيير حالة مهمة
+    // =========================================
+
+    const statusMatch = text.match(
+      /(?:غيّر|غير|عدّل|عدل)\s+حالة\s+(?:المهمة|مهمة)\s*[:：-]?\s*(.+?)\s+(?:إلى|الى)\s+(قادم|قيد التنفيذ|مكتمل)/u
+    );
+
+    if (statusMatch) {
+      const taskTitle = statusMatch[1].trim();
+      const newStatus = statusMatch[2].trim();
+
+      const tasks: Task[] = readLocalData("mohamed-os-tasks");
+      const projects: Project[] = readLocalData(
+        "mohamed-os-projects"
+      );
+
+      const normalizedTaskTitle = normalizeArabicText(taskTitle);
+
+      const matchingTasks = tasks.filter(
+        (task) =>
+          normalizeArabicText(task.title) === normalizedTaskTitle
+      );
+
+      if (matchingTasks.length === 0) {
+        addAssistantMessage(
+          `لم أجد مهمة باسم "${taskTitle}".`
+        );
+        return;
+      }
+
+      if (matchingTasks.length > 1) {
+        addAssistantMessage(
+          "وجدت أكثر من مهمة بنفس الاسم. استخدم اسم المشروع لتحديد المهمة المطلوبة."
+        );
+        return;
+      }
+
+      const task = matchingTasks[0];
+
+      const project = projects.find(
+        (item) => Number(item.id) === Number(task.projectId)
+      );
+
+      setPendingEditAction({
+        kind: "status",
+        taskId: Number(task.id),
+        taskTitle: task.title,
+        projectName: project?.name || "بدون مشروع",
+        newStatus,
+      });
+
+      return;
+    }
+
+    // =========================================
+    // 2. إسناد مهمة إلى عضو فريق
+    // يدعم: اسند المهمة: اسم المهمة إلى اسم العضو
+    // =========================================
+
+    const assignMatch = text.match(
+      /^\s*(?:اسند|أسند|عيّن|عين|كلّف|كلف)\s+(?:المهمة|مهمة)\s*[:：-]?\s*(.+?)\s+(?:إلى|الى)\s+(.+?)\s*[.!؟?]?\s*$/u
+    );
+
+    if (assignMatch) {
+      const taskTitle = assignMatch[1].trim();
+      const memberName = assignMatch[2].trim();
+
+      const tasks: Task[] = readLocalData("mohamed-os-tasks");
+      const projects: Project[] = readLocalData(
+        "mohamed-os-projects"
+      );
+      const team: TeamMember[] = readLocalData("mohamed-os-team");
+
+      const normalizedTaskTitle = normalizeArabicText(taskTitle);
+
+      const matchingTasks = tasks.filter(
+        (task) =>
+          normalizeArabicText(task.title) === normalizedTaskTitle
+      );
+
+      if (matchingTasks.length === 0) {
+        const availableNames = tasks
+          .map((task) => task.title)
+          .filter(Boolean)
+          .slice(0, 10);
+
+        addAssistantMessage(
+          `لم أجد مهمة باسم "${taskTitle}".\nتأكد من كتابة الاسم كما هو مسجل.\nبعض المهام الموجودة: ${
+            availableNames.length
+              ? availableNames.join("، ")
+              : "لا توجد مهام مسجلة"
+          }`
+        );
+        return;
+      }
+
+      if (matchingTasks.length > 1) {
+        addAssistantMessage(
+          "وجدت أكثر من مهمة بنفس الاسم. لا أريد إسناد المهمة الخطأ. حدّد المشروع أو استخدم اسمًا أوضح."
+        );
+        return;
+      }
+
+      const task = matchingTasks[0];
+      const normalizedMemberName = normalizeArabicText(memberName);
+
+      const matchingMembers = team.filter(
+        (member) =>
+          normalizeArabicText(member.name || "") === normalizedMemberName ||
+          normalizeArabicText(member.role || "") === normalizedMemberName
+      );
+
+      if (matchingMembers.length === 0) {
+        const availableMembers = team
+          .map((member) => member.name || member.role)
+          .filter(Boolean);
+
+        addAssistantMessage(
+          `لم أجد عضوًا باسم "${memberName}". أعضاء الفريق المسجلون: ${
+            availableMembers.length
+              ? availableMembers.join("، ")
+              : "لا يوجد أعضاء مسجلون"
+          }`
+        );
+        return;
+      }
+
+      if (matchingMembers.length > 1) {
+        addAssistantMessage(
+          `وجدت أكثر من عضو مطابق لـ "${memberName}". استخدم الاسم الكامل للعضو.`
+        );
+        return;
+      }
+
+      const member = matchingMembers[0];
+
+      const project = projects.find(
+        (item) => Number(item.id) === Number(task.projectId)
+      );
+
+      setPendingEditAction({
+        kind: "assign",
+        taskId: Number(task.id),
+        taskTitle: task.title,
+        projectName: project?.name || "بدون مشروع",
+        memberId: Number(member.id),
+        memberName: member.name,
+      });
+
+      return;
+    }
+
+    // =========================================
+    // 3. إضافة مهمة جديدة إلى مشروع
+    // =========================================
+
     const addTaskMatch = text.match(
       /(?:أضف|ضيف|أنشئ|اعمل)\s+مهمة\s+(.+?)\s+(?:لمشروع|في مشروع)\s+(.+)/u
     );
@@ -260,7 +526,10 @@ export default function AssistantPage() {
       return;
     }
 
-    // إرسال الأسئلة العادية إلى Gemini
+    // =========================================
+    // 4. إرسال الأسئلة العادية إلى Gemini
+    // =========================================
+
     setLoading(true);
 
     try {
@@ -287,7 +556,9 @@ export default function AssistantPage() {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.error || "حدث خطأ في الاتصال.");
+        throw new Error(
+          data.error || "حدث خطأ في الاتصال."
+        );
       }
 
       if (!data.reply) {
@@ -340,6 +611,7 @@ export default function AssistantPage() {
           </button>
         </header>
 
+        {/* الذاكرة الدائمة */}
         <section
           style={{
             background: "#1e293b",
@@ -367,7 +639,9 @@ export default function AssistantPage() {
               }}
             >
               <span>{fact}</span>
-              <button onClick={() => deleteFact(index)}>حذف</button>
+              <button onClick={() => deleteFact(index)}>
+                حذف
+              </button>
             </div>
           ))}
 
@@ -378,6 +652,7 @@ export default function AssistantPage() {
           )}
         </section>
 
+        {/* المحادثة */}
         <section
           style={{
             background: "#1e293b",
@@ -394,14 +669,18 @@ export default function AssistantPage() {
               style={{
                 display: "flex",
                 justifyContent:
-                  message.role === "user" ? "flex-start" : "flex-end",
+                  message.role === "user"
+                    ? "flex-start"
+                    : "flex-end",
                 marginBottom: 14,
               }}
             >
               <div
                 style={{
                   background:
-                    message.role === "user" ? "#2563eb" : "#334155",
+                    message.role === "user"
+                      ? "#2563eb"
+                      : "#334155",
                   padding: 14,
                   borderRadius: 12,
                   maxWidth: "85%",
@@ -420,6 +699,7 @@ export default function AssistantPage() {
           {loading && <p>المساعد يكتب الآن...</p>}
         </section>
 
+        {/* بطاقة تأكيد إضافة مهمة */}
         {pendingAction && (
           <section
             style={{
@@ -431,11 +711,10 @@ export default function AssistantPage() {
             }}
           >
             <h3>تأكيد إضافة مهمة</h3>
-            <p>
-              **المهمة:** {pendingAction.title}
-            </p>
-            <p>**المشروع:** {pendingAction.projectName}</p>
-            <p>**الحالة:** قادم</p>
+            <p>المهمة: {pendingAction.title}</p>
+            <p>المشروع: {pendingAction.projectName}</p>
+            <p>الحالة: قادم</p>
+
             <p style={{ color: "#94a3b8" }}>
               لن يتم حفظ المهمة إلا بعد ضغط زر التأكيد.
             </p>
@@ -452,14 +731,63 @@ export default function AssistantPage() {
           </section>
         )}
 
-        <div style={{ display: "flex", gap: 10, marginTop: 14 }}>
+        {/* بطاقة تأكيد تعديل مهمة */}
+        {pendingEditAction && (
+          <section
+            style={{
+              background: "#1e293b",
+              border: "1px solid #64748b",
+              borderRadius: 14,
+              padding: 18,
+              marginTop: 14,
+            }}
+          >
+            <h3>تأكيد تعديل المهمة</h3>
+
+            <p>المهمة: {pendingEditAction.taskTitle}</p>
+            <p>المشروع: {pendingEditAction.projectName}</p>
+
+            {pendingEditAction.kind === "status" ? (
+              <p>
+                الحالة الجديدة: {pendingEditAction.newStatus}
+              </p>
+            ) : (
+              <p>
+                العضو الجديد: {pendingEditAction.memberName}
+              </p>
+            )}
+
+            <p style={{ color: "#94a3b8" }}>
+              لن يتم تنفيذ التعديل إلا بعد موافقتك.
+            </p>
+
+            <div style={{ display: "flex", gap: 10 }}>
+              <button onClick={confirmTaskEdit}>
+                تأكيد التعديل
+              </button>
+
+              <button onClick={cancelTaskEdit}>
+                إلغاء
+              </button>
+            </div>
+          </section>
+        )}
+
+        {/* إدخال الرسائل */}
+        <div
+          style={{
+            display: "flex",
+            gap: 10,
+            marginTop: 14,
+          }}
+        >
           <input
             value={input}
             onChange={(event) => setInput(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === "Enter") sendMessage();
             }}
-            placeholder="مثال: أضف مهمة تجهيز الملعب لمشروع Star Career"
+            placeholder="اكتب أمرك أو سؤالك هنا..."
             disabled={loading}
             style={{
               flex: 1,
