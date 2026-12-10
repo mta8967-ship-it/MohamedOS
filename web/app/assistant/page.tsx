@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useEffect, useState } from "react";
@@ -48,7 +47,7 @@ type PendingAction = {
 };
 
 type PendingTaskEdit = {
-  kind: "status" | "assign";
+  kind: "status" | "assign" | "delete";
   taskId: number;
   taskTitle: string;
   projectName: string;
@@ -217,7 +216,7 @@ export default function AssistantPage() {
     addAssistantMessage("تم إلغاء إضافة المهمة. لم يتم تغيير أي بيانات.");
   }
 
-  // تنفيذ تعديل المهمة بعد موافقة المستخدم
+  // تنفيذ تعديل أو حذف المهمة بعد موافقة المستخدم
   function confirmTaskEdit() {
     if (!pendingEditAction) return;
 
@@ -230,7 +229,7 @@ export default function AssistantPage() {
 
     if (taskIndex === -1) {
       addAssistantMessage(
-        "المهمة لم تعد موجودة. لم يتم تنفيذ التعديل."
+        "المهمة لم تعد موجودة. لم يتم تنفيذ العملية."
       );
       setPendingEditAction(null);
       return;
@@ -238,7 +237,9 @@ export default function AssistantPage() {
 
     const updatedTasks = [...tasks];
 
-    if (pendingEditAction.kind === "status") {
+    if (pendingEditAction.kind === "delete") {
+      updatedTasks.splice(taskIndex, 1);
+    } else if (pendingEditAction.kind === "status") {
       updatedTasks[taskIndex] = {
         ...updatedTasks[taskIndex],
         status: pendingEditAction.newStatus!,
@@ -269,9 +270,11 @@ export default function AssistantPage() {
     );
 
     const result =
-      pendingEditAction.kind === "status"
-        ? `تم تغيير حالة المهمة إلى: ${pendingEditAction.newStatus}`
-        : `تم إسناد المهمة إلى: ${pendingEditAction.memberName}`;
+      pendingEditAction.kind === "delete"
+        ? "تم حذف المهمة بنجاح."
+        : pendingEditAction.kind === "status"
+          ? `تم تغيير حالة المهمة إلى: ${pendingEditAction.newStatus}`
+          : `تم إسناد المهمة إلى: ${pendingEditAction.memberName}`;
 
     addAssistantMessage(
       `${result}\nالمهمة: ${pendingEditAction.taskTitle}`
@@ -283,7 +286,7 @@ export default function AssistantPage() {
   function cancelTaskEdit() {
     setPendingEditAction(null);
     addAssistantMessage(
-      "تم إلغاء التعديل. لم يتم تغيير أي بيانات."
+      "تم إلغاء العملية. لم يتم تغيير أي بيانات."
     );
   }
 
@@ -329,6 +332,54 @@ export default function AssistantPage() {
 
     setMessages(updatedMessages);
     setInput("");
+
+    // =========================================
+    // 0. حذف مهمة بعد موافقة المستخدم
+    // =========================================
+
+    const deleteMatch = text.match(
+      /^\s*(?:احذف|امسح|الغ|ألغِ)\s+(?:المهمة|مهمة)\s*[:：-]?\s*(.+?)\s*[.!؟?]?\s*$/u
+    );
+
+    if (deleteMatch) {
+      const taskTitle = deleteMatch[1].trim();
+      const tasks: Task[] = readLocalData("mohamed-os-tasks");
+      const projects: Project[] = readLocalData(
+        "mohamed-os-projects"
+      );
+      const normalizedTaskTitle = normalizeArabicText(taskTitle);
+
+      const matchingTasks = tasks.filter(
+        (task) =>
+          normalizeArabicText(task.title) === normalizedTaskTitle
+      );
+
+      if (matchingTasks.length === 0) {
+        addAssistantMessage(`لم أجد مهمة باسم "${taskTitle}".`);
+        return;
+      }
+
+      if (matchingTasks.length > 1) {
+        addAssistantMessage(
+          "وجدت أكثر من مهمة بنفس الاسم. لا أريد حذف المهمة الخطأ. حدّد المشروع أو استخدم اسمًا أوضح."
+        );
+        return;
+      }
+
+      const task = matchingTasks[0];
+      const project = projects.find(
+        (item) => Number(item.id) === Number(task.projectId)
+      );
+
+      setPendingEditAction({
+        kind: "delete",
+        taskId: Number(task.id),
+        taskTitle: task.title,
+        projectName: project?.name || "بدون مشروع",
+      });
+
+      return;
+    }
 
     // =========================================
     // 1. تغيير حالة مهمة
@@ -731,7 +782,7 @@ export default function AssistantPage() {
           </section>
         )}
 
-        {/* بطاقة تأكيد تعديل مهمة */}
+        {/* بطاقة تأكيد تعديل أو حذف مهمة */}
         {pendingEditAction && (
           <section
             style={{
@@ -742,7 +793,11 @@ export default function AssistantPage() {
               marginTop: 14,
             }}
           >
-            <h3>تأكيد تعديل المهمة</h3>
+            <h3>
+              {pendingEditAction.kind === "delete"
+                ? "تأكيد حذف المهمة"
+                : "تأكيد تعديل المهمة"}
+            </h3>
 
             <p>المهمة: {pendingEditAction.taskTitle}</p>
             <p>المشروع: {pendingEditAction.projectName}</p>
@@ -751,19 +806,27 @@ export default function AssistantPage() {
               <p>
                 الحالة الجديدة: {pendingEditAction.newStatus}
               </p>
-            ) : (
+            ) : pendingEditAction.kind === "assign" ? (
               <p>
                 العضو الجديد: {pendingEditAction.memberName}
+              </p>
+            ) : (
+              <p style={{ color: "#f87171" }}>
+                تحذير: سيتم حذف المهمة نهائيًا من قائمة المهام.
               </p>
             )}
 
             <p style={{ color: "#94a3b8" }}>
-              لن يتم تنفيذ التعديل إلا بعد موافقتك.
+              {pendingEditAction.kind === "delete"
+                ? "لن يتم الحذف إلا بعد ضغط زر التأكيد."
+                : "لن يتم تنفيذ التعديل إلا بعد موافقتك."}
             </p>
 
             <div style={{ display: "flex", gap: 10 }}>
               <button onClick={confirmTaskEdit}>
-                تأكيد التعديل
+                {pendingEditAction.kind === "delete"
+                  ? "تأكيد الحذف"
+                  : "تأكيد التعديل"}
               </button>
 
               <button onClick={cancelTaskEdit}>
