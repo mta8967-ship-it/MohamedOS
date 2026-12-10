@@ -102,10 +102,21 @@ export default function Home() {
           <p className="mb-3 text-xs font-bold text-slate-400">القائمة الرئيسية</p>
           <nav className="space-y-2">
             {["لوحة التحكم", "مشاريعي", "فريق الذكاء الاصطناعي", "الدراسة والتعلم", "العمل والتطوير", "الميزانية", "الحياة اليومية"].map((item, i) => (
-              <div key={item} className={`flex items-center gap-3 rounded-xl px-3 py-3 text-sm font-semibold ${i === 0 ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100"}`}>
-                <span>{["⌂", "▣", "✧", "▤", "▥", "◉", "▦"][i]}</span>
-                {item}
-              </div>
+              i === 1 ? (
+                <a
+                  key={item}
+                  href="/projects"
+                  className="flex items-center gap-3 rounded-xl px-3 py-3 text-sm font-semibold text-slate-600 hover:bg-slate-100"
+                >
+                  <span>{["⌂", "▣", "✧", "▤", "▥", "◉", "▦"][i]}</span>
+                  {item}
+                </a>
+              ) : (
+                <div key={item} className={`flex items-center gap-3 rounded-xl px-3 py-3 text-sm font-semibold ${i === 0 ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100"}`}>
+                  <span>{["⌂", "▣", "✧", "▤", "▥", "◉", "▦"][i]}</span>
+                  {item}
+                </div>
+              )
             ))}
           </nav>
           <div className="mt-auto rounded-2xl bg-slate-900 p-4 text-white">
@@ -133,13 +144,13 @@ export default function Home() {
               <p className="mt-3 max-w-xl text-sm leading-7 text-slate-300">Mohamed OS هو مركز إدارة مشاريعك ومهامك ودراستك وعملك، وقاعدة بناء مساعدك الذكي.</p>
               <div className="mt-6 flex flex-wrap gap-3">
                 <a href="#projects" className="rounded-xl bg-white px-5 py-3 text-sm font-bold text-slate-900 hover:bg-slate-200">استكشف أقسام النظام</a>
-                <span className="rounded-xl border border-slate-600 px-5 py-3 text-sm text-slate-300">الإصدار الأول · 0.2</span>
+                <span className="rounded-xl border border-slate-600 px-5 py-3 text-sm text-slate-300">الإصدار الأول · 0.3</span>
               </div>
             </div>
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
               {[
-                { label: "المشاريع", value: "01", icon: "🎯" },
+                { label: "المشاريع", value: "02", icon: "🎯" },
                 { label: "المساعدون", value: "07", icon: "🤖" },
                 { label: "المهام قيد التنفيذ", value: String(activeTasks).padStart(2, "0"), icon: "📌" },
               ].map((stat) => (
@@ -160,12 +171,25 @@ export default function Home() {
               </div>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
                 {sections.map((section) => (
-                  <div key={section.title} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:-translate-y-1 hover:shadow-md">
-                    <div className={`mb-4 flex h-12 w-12 items-center justify-center rounded-xl text-2xl ${section.color}`}>{section.icon}</div>
-                    <h4 className="font-extrabold">{section.title}</h4>
-                    <p className="mt-2 text-sm text-slate-500">{section.desc}</p>
-                    <p className="mt-5 text-xs font-bold text-slate-400">قريبًا ←</p>
-                  </div>
+                  section.title === "مشاريعي" ? (
+                    <a
+                      key={section.title}
+                      href="/projects"
+                      className="block rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:-translate-y-1 hover:shadow-md"
+                    >
+                      <div className={`mb-4 flex h-12 w-12 items-center justify-center rounded-xl text-2xl ${section.color}`}>{section.icon}</div>
+                      <h4 className="font-extrabold">{section.title}</h4>
+                      <p className="mt-2 text-sm text-slate-500">{section.desc}</p>
+                      <p className="mt-5 text-xs font-bold text-blue-600">افتح المشاريع ←</p>
+                    </a>
+                  ) : (
+                    <div key={section.title} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                      <div className={`mb-4 flex h-12 w-12 items-center justify-center rounded-xl text-2xl ${section.color}`}>{section.icon}</div>
+                      <h4 className="font-extrabold">{section.title}</h4>
+                      <p className="mt-2 text-sm text-slate-500">{section.desc}</p>
+                      <p className="mt-5 text-xs font-bold text-slate-400">قريبًا ←</p>
+                    </div>
+                  )
                 ))}
               </div>
             </div>
