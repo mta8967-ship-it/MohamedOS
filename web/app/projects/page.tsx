@@ -3,6 +3,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { addActivity } from "../../lib/activity";
 
 type Project = {
   id: number;
@@ -84,6 +85,7 @@ export default function ProjectsPage() {
 
   useEffect(() => {
     if (!loaded) return;
+
     localStorage.setItem("mohamed-os-projects", JSON.stringify(projects));
     localStorage.setItem("mohamed-os-tasks", JSON.stringify(tasks));
   }, [projects, tasks, loaded]);
@@ -103,6 +105,14 @@ export default function ProjectsPage() {
     };
 
     setProjects((current) => [...current, project]);
+
+    addActivity(
+      "إضافة مشروع",
+      `تم إنشاء المشروع: ${project.name}`,
+      "project",
+      project.id
+    );
+
     setName("");
     setDescription("");
     setCategory("مشروع شخصي");
@@ -111,32 +121,87 @@ export default function ProjectsPage() {
   }
 
   function updateProject(id: number, changes: Partial<Project>) {
+    const project = projects.find((item) => item.id === id);
+    if (!project) return;
+
+    const updatedProject = { ...project, ...changes };
+
+    if (changes.status !== undefined && changes.status !== project.status) {
+      addActivity(
+        "تغيير حالة مشروع",
+        `تم تغيير حالة مشروع ${project.name} من ${project.status} إلى ${changes.status}`,
+        "project",
+        id
+      );
+    }
+
+    if (
+      changes.progress !== undefined &&
+      changes.progress !== project.progress
+    ) {
+      addActivity(
+        "تحديث تقدم مشروع",
+        `تم تغيير نسبة إنجاز ${project.name} من ${project.progress}% إلى ${changes.progress}%`,
+        "project",
+        id
+      );
+    }
+
     setProjects((current) =>
-      current.map((project) =>
-        project.id === id ? { ...project, ...changes } : project
-      )
+      current.map((item) => item.id === id ? updatedProject : item)
     );
   }
 
   function deleteProject(id: number) {
+    const project = projects.find((item) => item.id === id);
+    if (!project) return;
+
     const count = tasks.filter((task) => task.projectId === id).length;
+
     const message = count
       ? `هذا المشروع مرتبط بـ ${count} مهمة. سيتم فصل المهام عنه دون حذفها. هل تريد المتابعة؟`
       : "هل تريد حذف هذا المشروع؟";
 
     if (!window.confirm(message)) return;
 
-    setProjects((current) => current.filter((project) => project.id !== id));
+    setProjects((current) => current.filter((item) => item.id !== id));
+
     setTasks((current) =>
       current.map((task) =>
         task.projectId === id ? { ...task, projectId: null } : task
       )
+    );
+
+    addActivity(
+      "حذف مشروع",
+      `تم حذف المشروع: ${project.name}، وتم فصل ${count} مهمة عنه دون حذفها`,
+      "project",
+      id
+    );
+  }
+
+  function assignTaskToProject(task: Task, projectId: number) {
+    const project = projects.find((item) => item.id === projectId);
+    if (!project) return;
+
+    setTasks((current) =>
+      current.map((item) =>
+        item.id === task.id ? { ...item, projectId } : item
+      )
+    );
+
+    addActivity(
+      "ربط مهمة بمشروع",
+      `تم ربط المهمة ${task.title} بمشروع ${project.name}`,
+      "project",
+      project.id
     );
   }
 
   const active = projects.filter((p) => p.status === "قيد التنفيذ").length;
   const completed = projects.filter((p) => p.status === "مكتمل").length;
   const completedTasks = tasks.filter((task) => task.status === "مكتمل").length;
+
   const unassignedTasks = tasks.filter(
     (task) =>
       task.projectId === null ||
@@ -151,8 +216,11 @@ export default function ProjectsPage() {
             ← العودة إلى لوحة التحكم
           </Link>
           <h1 className="mt-2 text-2xl font-black">إدارة المشاريع</h1>
-          <p className="mt-1 text-sm text-slate-500">كل مشروع له صفحة وتفاصيل ومهام مستقلة.</p>
+          <p className="mt-1 text-sm text-slate-500">
+            كل مشروع له صفحة وتفاصيل ومهام مستقلة.
+          </p>
         </div>
+
         <span className="rounded-full bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-700">
           Mohamed OS · 0.5
         </span>
@@ -185,8 +253,11 @@ export default function ProjectsPage() {
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-xl font-extrabold">مشاريعي</h2>
-              <p className="mt-1 text-sm text-slate-500">اضغط على المشروع لفتح صفحته الخاصة.</p>
+              <p className="mt-1 text-sm text-slate-500">
+                اضغط على المشروع لفتح صفحته الخاصة.
+              </p>
             </div>
+
             <button
               onClick={() => setShowForm(!showForm)}
               className="rounded-xl bg-slate-900 px-5 py-3 text-sm font-bold text-white hover:bg-slate-700"
@@ -204,6 +275,7 @@ export default function ProjectsPage() {
                 required
                 className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm"
               />
+
               <textarea
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
@@ -211,6 +283,7 @@ export default function ProjectsPage() {
                 rows={3}
                 className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm"
               />
+
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <select value={category} onChange={(e) => setCategory(e.target.value)} className="rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm">
                   <option>مشروع شخصي</option>
@@ -219,16 +292,19 @@ export default function ProjectsPage() {
                   <option>الدراسة</option>
                   <option>البرمجة</option>
                 </select>
+
                 <select value={priority} onChange={(e) => setPriority(e.target.value)} className="rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm">
                   <option>عالية</option>
                   <option>متوسطة</option>
                   <option>منخفضة</option>
                 </select>
               </div>
+
               <div className="flex gap-2">
                 <button type="submit" className="rounded-xl bg-emerald-600 px-5 py-3 text-sm font-bold text-white">
                   حفظ المشروع
                 </button>
+
                 <button type="button" onClick={() => setShowForm(false)} className="rounded-xl bg-slate-200 px-5 py-3 text-sm font-bold">
                   إلغاء
                 </button>
@@ -238,7 +314,9 @@ export default function ProjectsPage() {
 
           <div className="space-y-4">
             {projects.length === 0 && (
-              <p className="py-8 text-center text-sm text-slate-400">لا توجد مشاريع. أضف مشروعك الأول.</p>
+              <p className="py-8 text-center text-sm text-slate-400">
+                لا توجد مشاريع. أضف مشروعك الأول.
+              </p>
             )}
 
             {projects.map((project) => {
@@ -255,14 +333,25 @@ export default function ProjectsPage() {
                       >
                         {project.name} ←
                       </Link>
-                      <p className="mt-2 text-sm leading-6 text-slate-500">{project.description}</p>
+
+                      <p className="mt-2 text-sm leading-6 text-slate-500">
+                        {project.description}
+                      </p>
+
                       <div className="mt-3 flex flex-wrap gap-2 text-xs">
                         <span className="rounded-full bg-slate-100 px-3 py-2">{project.category}</span>
-                        <span className="rounded-full bg-amber-50 px-3 py-2 text-amber-700">الأولوية: {project.priority}</span>
-                        <span className="rounded-full bg-blue-50 px-3 py-2 text-blue-700">{projectTasks.length} مهمة</span>
-                        <span className="rounded-full bg-emerald-50 px-3 py-2 text-emerald-700">{done} مكتملة</span>
+                        <span className="rounded-full bg-amber-50 px-3 py-2 text-amber-700">
+                          الأولوية: {project.priority}
+                        </span>
+                        <span className="rounded-full bg-blue-50 px-3 py-2 text-blue-700">
+                          {projectTasks.length} مهمة
+                        </span>
+                        <span className="rounded-full bg-emerald-50 px-3 py-2 text-emerald-700">
+                          {done} مكتملة
+                        </span>
                       </div>
                     </div>
+
                     <button
                       onClick={() => deleteProject(project.id)}
                       className="rounded-lg px-3 py-2 text-xs font-bold text-rose-600 hover:bg-rose-50"
@@ -273,6 +362,7 @@ export default function ProjectsPage() {
 
                   <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
                     <label className="text-sm font-bold">حالة المشروع</label>
+
                     <select
                       value={project.status}
                       onChange={(e) => updateProject(project.id, { status: e.target.value })}
@@ -288,6 +378,7 @@ export default function ProjectsPage() {
                     <label className="text-sm font-bold">نسبة الإنجاز</label>
                     <span className="text-sm font-black">{project.progress}%</span>
                   </div>
+
                   <input
                     type="range"
                     min="0"
@@ -296,8 +387,12 @@ export default function ProjectsPage() {
                     onChange={(e) => updateProject(project.id, { progress: Number(e.target.value) })}
                     className="mt-3 w-full accent-slate-900"
                   />
+
                   <div className="mt-1 h-2 overflow-hidden rounded-full bg-slate-100">
-                    <div className="h-full rounded-full bg-emerald-500" style={{ width: `${project.progress}%` }} />
+                    <div
+                      className="h-full rounded-full bg-emerald-500"
+                      style={{ width: `${project.progress}%` }}
+                    />
                   </div>
 
                   <Link
@@ -314,7 +409,10 @@ export default function ProjectsPage() {
 
         <section className="rounded-2xl border border-slate-200 bg-white p-5">
           <h2 className="font-extrabold">مهام غير مرتبطة بمشروع</h2>
-          <p className="mt-1 text-sm text-slate-500">يمكنك إسناد المهام القديمة إلى أحد مشاريعك.</p>
+          <p className="mt-1 text-sm text-slate-500">
+            يمكنك إسناد المهام القديمة إلى أحد مشاريعك.
+          </p>
+
           {unassignedTasks.length === 0 ? (
             <p className="mt-3 text-sm text-slate-400">لا توجد مهام عامة.</p>
           ) : (
@@ -322,20 +420,21 @@ export default function ProjectsPage() {
               {unassignedTasks.map((task) => (
                 <div key={task.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 p-3">
                   <span className="text-sm font-semibold">{task.title}</span>
+
                   <select
                     value=""
                     onChange={(e) => {
                       const projectId = Number(e.target.value);
                       if (!projectId) return;
-                      setTasks((current) =>
-                        current.map((t) => t.id === task.id ? { ...t, projectId } : t)
-                      );
+                      assignTaskToProject(task, projectId);
                     }}
                     className="rounded-lg border border-slate-200 bg-white px-2 py-2 text-xs"
                   >
                     <option value="">إسناد إلى مشروع...</option>
                     {projects.map((project) => (
-                      <option key={project.id} value={project.id}>{project.name}</option>
+                      <option key={project.id} value={project.id}>
+                        {project.name}
+                      </option>
                     ))}
                   </select>
                 </div>

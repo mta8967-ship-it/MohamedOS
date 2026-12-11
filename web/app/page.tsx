@@ -133,19 +133,24 @@ export default function Home() {
 
           <p className="mb-3 text-xs font-bold text-slate-400">القائمة الرئيسية</p>
           <nav className="space-y-2">
-            {["لوحة التحكم", "مشاريعي", "فريق الذكاء الاصطناعي", "الدراسة والتعلم", "العمل والتطوير", "الميزانية", "الحياة اليومية"].map((item, i) => (
-              i === 1 ? (
-                <a key={item} href="/projects" className="flex items-center gap-3 rounded-xl px-3 py-3 text-sm font-semibold text-slate-600 hover:bg-slate-100">
+            {["لوحة التحكم", "مشاريعي", "فريق الذكاء الاصطناعي", "الدراسة والتعلم", "العمل والتطوير", "الميزانية", "الحياة اليومية"].map((item, i) => {
+              const hrefs = ["/", "/projects", "/team", "/study", "/work", "/budget", "/life"];
+
+              return (
+                <a
+                  key={item}
+                  href={hrefs[i]}
+                  className={`flex items-center gap-3 rounded-xl px-3 py-3 text-sm font-semibold ${
+                    i === 0
+                      ? "bg-slate-900 text-white"
+                      : "text-slate-600 hover:bg-slate-100"
+                  }`}
+                >
                   <span>{["⌂", "▣", "✧", "▤", "▥", "◉", "▦"][i]}</span>
                   {item}
                 </a>
-              ) : (
-                <div key={item} className={`flex items-center gap-3 rounded-xl px-3 py-3 text-sm font-semibold ${i === 0 ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100"}`}>
-                  <span>{["⌂", "▣", "✧", "▤", "▥", "◉", "▦"][i]}</span>
-                  {item}
-                </div>
-              )
-            ))}
+              );
+            })}
           </nav>
 
           <div className="mt-auto rounded-2xl bg-slate-900 p-4 text-white">
@@ -199,23 +204,41 @@ export default function Home() {
                 <p className="mt-1 text-sm text-slate-500">المساحات الرئيسية لإدارة حياتك ومشاريعك.</p>
               </div>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-                {sections.map((section) => (
-                  section.title === "مشاريعي" ? (
-                    <a key={section.title} href="/projects" className="block rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:-translate-y-1 hover:shadow-md">
+                {sections.map((section) => {
+                  const href =
+                    section.title === "مشاريعي"
+                      ? "/projects"
+                      : section.title === "فريق الذكاء الاصطناعي"
+                        ? "/team"
+                        : null;
+
+                  const content = (
+                    <>
                       <div className={`mb-4 flex h-12 w-12 items-center justify-center rounded-xl text-2xl ${section.color}`}>{section.icon}</div>
                       <h4 className="font-extrabold">{section.title}</h4>
                       <p className="mt-2 text-sm text-slate-500">{section.desc}</p>
-                      <p className="mt-5 text-xs font-bold text-blue-600">افتح المشاريع ←</p>
+                      <p className={`mt-5 text-xs font-bold ${href ? "text-blue-600" : "text-slate-400"}`}>
+                        {href
+                          ? section.title === "مشاريعي" ? "افتح المشاريع ←" : "افتح فريق الذكاء الاصطناعي ←"
+                          : "قريبًا ←"}
+                      </p>
+                    </>
+                  );
+
+                  return href ? (
+                    <a
+                      key={section.title}
+                      href={href}
+                      className="block rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:-translate-y-1 hover:shadow-md"
+                    >
+                      {content}
                     </a>
                   ) : (
                     <div key={section.title} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-                      <div className={`mb-4 flex h-12 w-12 items-center justify-center rounded-xl text-2xl ${section.color}`}>{section.icon}</div>
-                      <h4 className="font-extrabold">{section.title}</h4>
-                      <p className="mt-2 text-sm text-slate-500">{section.desc}</p>
-                      <p className="mt-5 text-xs font-bold text-slate-400">قريبًا ←</p>
+                      {content}
                     </div>
-                  )
-                ))}
+                  );
+                })}
               </div>
             </div>
 

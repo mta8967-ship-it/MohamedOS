@@ -3,6 +3,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { addActivity } from "../../lib/activity";
 
 type Member = {
   id: number;
@@ -11,6 +12,13 @@ type Member = {
   specialty: string;
   status: string;
   description: string;
+};
+
+type Task = {
+  id: number;
+  title: string;
+  status: string;
+  assignedTo?: number | null;
 };
 
 const initialMembers: Member[] = [
@@ -48,8 +56,16 @@ const initialMembers: Member[] = [
   },
 ];
 
+const statuses = [
+  { value: "متاح", style: "border-sky-200 bg-sky-50 text-sky-700" },
+  { value: "نشط", style: "border-emerald-200 bg-emerald-50 text-emerald-700" },
+  { value: "مشغول", style: "border-amber-200 bg-amber-50 text-amber-700" },
+  { value: "متوقف", style: "border-rose-200 bg-rose-50 text-rose-700" },
+];
+
 export default function TeamPage() {
   const [members, setMembers] = useState<Member[]>(initialMembers);
+  const [tasks, setTasks] = useState<Task[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [name, setName] = useState("");
@@ -59,14 +75,22 @@ export default function TeamPage() {
 
   useEffect(() => {
     try {
-      const saved = localStorage.getItem("mohamed-os-team");
-      if (saved) {
-        const parsed = JSON.parse(saved);
+      const savedMembers = localStorage.getItem("mohamed-os-team");
+      const savedTasks = localStorage.getItem("mohamed-os-tasks");
+
+      if (savedMembers) {
+        const parsed = JSON.parse(savedMembers);
         if (Array.isArray(parsed)) setMembers(parsed);
       }
+
+      if (savedTasks) {
+        const parsed = JSON.parse(savedTasks);
+        if (Array.isArray(parsed)) setTasks(parsed);
+      }
     } catch {
-      console.error("تعذر تحميل أعضاء الفريق");
+      console.error("تعذر تحميل بيانات الفريق والمهام");
     }
+
     setLoaded(true);
   }, []);
 
@@ -80,17 +104,23 @@ export default function TeamPage() {
     e.preventDefault();
     if (!name.trim() || !role.trim()) return;
 
-    setMembers((current) => [
-      ...current,
-      {
-        id: Date.now(),
-        name: name.trim(),
-        role: role.trim(),
-        specialty: specialty.trim(),
-        status: "متاح",
-        description: description.trim(),
-      },
-    ]);
+    const newMember: Member = {
+      id: Date.now(),
+      name: name.trim(),
+      role: role.trim(),
+      specialty: specialty.trim(),
+      status: "متاح",
+      description: description.trim(),
+    };
+
+    setMembers((current) => [...current, newMember]);
+
+    addActivity(
+      "إضافة عضو",
+      `تمت إضافة العضو: ${newMember.name} بدور ${newMember.role}`,
+      "team",
+      newMember.id
+    );
 
     setName("");
     setRole("");
@@ -100,16 +130,47 @@ export default function TeamPage() {
   }
 
   function updateStatus(id: number, status: string) {
+    const member = members.find((item) => item.id === id);
+    if (!member || member.status === status) return;
+
+    const oldStatus = member.status;
+
     setMembers((current) =>
-      current.map((member) =>
-        member.id === id ? { ...member, status } : member
+      current.map((item) =>
+        item.id === id ? { ...item, status } : item
       )
+    );
+
+    addActivity(
+      "تغيير حالة عضو",
+      `تم تغيير حالة ${member.name} من ${oldStatus} إلى ${status}`,
+      "team",
+      id
     );
   }
 
   function deleteMember(id: number) {
-    if (!window.confirm("هل تريد حذف هذا العضو؟")) return;
-    setMembers((current) => current.filter((member) => member.id !== id));
+    const member = members.find((item) => item.id === id);
+    if (!member) return;
+
+    if (!window.confirm(`هل تريد حذف العضو ${member.name}؟`)) return;
+
+    setMembers((current) => current.filter((item) => item.id !== id));
+
+    addActivity(
+      "حذف عضو",
+      `تم حذف العضو: ${member.name}`,
+      "team",
+      id
+    );
+  }
+
+  if (!loaded) {
+    return (
+      <main dir="rtl" className="p-10 text-center">
+        جاري تحميل بيانات الفريق...
+      </main>
+    );
   }
 
   return (
@@ -131,9 +192,17 @@ export default function TeamPage() {
           <p className="mt-3 text-sm leading-7 text-slate-300">
             أنشئ أعضاء فريقك وحدد مسؤولية كل عضو وتابع حالة العمل.
           </p>
+
+          <Link
+            href="/team/tasks"
+            className="mt-5 inline-flex items-center gap-2 rounded-xl bg-blue-500 px-5 py-3 font-bold text-white transition hover:bg-blue-600"
+          >
+            <span>متابعة مهام الفريق</span>
+            <span>←</span>
+          </Link>
         </section>
 
-        <section className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <div className="rounded-2xl border bg-white p-4">
             <p className="text-xs text-slate-500">إجمالي الأعضاء</p>
             <p className="mt-2 text-3xl font-black">{members.length}</p>
@@ -150,6 +219,12 @@ export default function TeamPage() {
               {members.filter((m) => m.status === "متاح").length}
             </p>
           </div>
+          <div className="rounded-2xl border bg-white p-4">
+            <p className="text-xs text-slate-500">مشغولون</p>
+            <p className="mt-2 text-3xl font-black">
+              {members.filter((m) => m.status === "مشغول").length}
+            </p>
+          </div>
         </section>
 
         <section className="rounded-2xl border bg-white p-5">
@@ -157,7 +232,7 @@ export default function TeamPage() {
             <div>
               <h2 className="text-xl font-extrabold">أعضاء الفريق</h2>
               <p className="mt-1 text-sm text-slate-500">
-                يمكنك إضافة أعضاء وتعديل حالاتهم.
+                يمكنك إضافة أعضاء وتعديل حالاتهم ومتابعة تكليفاتهم.
               </p>
             </div>
             <button
@@ -169,7 +244,10 @@ export default function TeamPage() {
           </div>
 
           {showForm && (
-            <form onSubmit={addMember} className="mt-5 space-y-3 rounded-xl bg-slate-50 p-4">
+            <form
+              onSubmit={addMember}
+              className="mt-5 space-y-3 rounded-xl bg-slate-50 p-4"
+            >
               <input
                 value={name}
                 onChange={(e) => setName(e.target.value)}
@@ -204,48 +282,87 @@ export default function TeamPage() {
           )}
 
           <div className="mt-5 grid gap-4 md:grid-cols-2">
-            {members.map((member) => (
-              <article key={member.id} className="rounded-2xl border border-slate-200 p-5">
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <h3 className="text-lg font-extrabold">{member.name}</h3>
-                    <p className="mt-1 text-xs text-blue-700">{member.role}</p>
+            {members.map((member) => {
+              const currentStatus =
+                statuses.find((s) => s.value === member.status) ?? statuses[0];
+
+              const memberTasks = tasks.filter(
+                (task) => task.assignedTo === member.id
+              );
+
+              const completedTasks = memberTasks.filter(
+                (task) => task.status === "مكتمل"
+              ).length;
+
+              return (
+                <article
+                  key={member.id}
+                  className="rounded-2xl border border-slate-200 p-5"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <h3 className="text-lg font-extrabold">{member.name}</h3>
+                      <p className="mt-1 text-xs text-blue-700">{member.role}</p>
+                    </div>
+                    <span
+                      className={`rounded-full border px-3 py-2 text-xs font-bold ${currentStatus.style}`}
+                    >
+                      {member.status}
+                    </span>
                   </div>
-                  <span className="rounded-full bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-700">
-                    {member.status}
-                  </span>
-                </div>
 
-                <p className="mt-4 text-sm font-bold">{member.specialty}</p>
-                <p className="mt-2 text-sm leading-6 text-slate-500">
-                  {member.description}
-                </p>
+                  <p className="mt-4 text-sm font-bold">{member.specialty}</p>
+                  <p className="mt-2 text-sm leading-6 text-slate-500">
+                    {member.description}
+                  </p>
 
-                <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t pt-4">
-                  <select
-                    value={member.status}
-                    onChange={(e) => updateStatus(member.id, e.target.value)}
-                    className="rounded-lg border bg-white px-3 py-2 text-sm"
-                  >
-                    <option>متاح</option>
-                    <option>نشط</option>
-                    <option>مشغول</option>
-                    <option>متوقف</option>
-                  </select>
-                  <button
-                    onClick={() => deleteMember(member.id)}
-                    className="rounded-lg px-3 py-2 text-xs font-bold text-rose-600"
-                  >
-                    حذف العضو
-                  </button>
-                </div>
-              </article>
-            ))}
+                  <div className="mt-4 rounded-xl bg-slate-50 p-3">
+                    <div className="flex items-center justify-between text-sm">
+                      <span className="font-bold text-slate-600">المهام المسندة</span>
+                      <span className="font-black text-slate-900">
+                        {completedTasks} / {memberTasks.length} مكتملة
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="mt-5 border-t pt-4">
+                    <p className="mb-3 text-xs font-bold text-slate-500">
+                      تغيير حالة العضو
+                    </p>
+
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                      {statuses.map((status) => (
+                        <button
+                          key={status.value}
+                          type="button"
+                          onClick={() => updateStatus(member.id, status.value)}
+                          aria-pressed={member.status === status.value}
+                          className={`rounded-xl border px-2 py-3 text-sm font-bold transition ${
+                            member.status === status.value
+                              ? `${status.style} ring-2 ring-slate-300`
+                              : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                          }`}
+                        >
+                          {status.value}
+                        </button>
+                      ))}
+                    </div>
+
+                    <button
+                      onClick={() => deleteMember(member.id)}
+                      className="mt-4 rounded-lg px-3 py-2 text-xs font-bold text-rose-600 hover:bg-rose-50"
+                    >
+                      حذف العضو
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
           </div>
         </section>
 
         <footer className="pb-4 text-center text-xs text-slate-400">
-          Mohamed OS · فريق الذكاء الاصطناعي · 0.6
+          Mohamed OS · فريق الذكاء الاصطناعي · 0.7
         </footer>
       </div>
     </main>
