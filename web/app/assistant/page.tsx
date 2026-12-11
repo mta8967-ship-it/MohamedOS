@@ -9,9 +9,17 @@ type Message = {
   text: string;
 };
 
+type MemoryFact = {
+  id: string;
+  category: string;
+  subject: string;
+  content: string;
+  updatedAt: string;
+};
+
 type Memory = {
   userName: string;
-  facts: string[];
+  facts: MemoryFact[];
 };
 
 type Project = {
@@ -73,8 +81,23 @@ type PendingTaskEdit = {
   newValue?: string;
 };
 
+type IncomingMemoryUpdate = {
+  category: string;
+  subject: string;
+  content: string;
+};
+
 const CHAT_KEY = "mohamed-os-assistant-chat";
 const MEMORY_KEY = "mohamed-os-permanent-memory";
+
+const ALLOWED_MEMORY_CATEGORIES = [
+  "العمل",
+  "الدراسة",
+  "المشروعات",
+  "الأهداف",
+  "التفضيلات",
+  "معلومات عامة",
+];
 
 const welcome: Message = {
   role: "assistant",
@@ -104,6 +127,116 @@ function normalizeArabicText(value: string): string {
     .replace(/\s+/g, " ")
     .trim()
     .toLowerCase();
+}
+
+function migrateMemory(raw: any): Memory {
+  const userName =
+    typeof raw?.userName === "string" ? raw.userName : "";
+
+  const rawFacts = Array.isArray(raw?.facts) ? raw.facts : [];
+
+  const facts: MemoryFact[] = rawFacts
+    .slice(0, 200)
+    .map((fact: any, index: number): MemoryFact | null => {
+      if (typeof fact === "string" && fact.trim()) {
+        return {
+          id: `legacy-${index}-${Date.now()}`,
+          category: "معلومات عامة",
+          subject: `معلومة محفوظة ${index + 1}`,
+          content: fact.trim(),
+          updatedAt: new Date().toISOString(),
+        };
+      }
+
+      if (
+        fact &&
+        typeof fact.content === "string" &&
+        typeof fact.category === "string"
+      ) {
+        return {
+          id:
+            typeof fact.id === "string"
+              ? fact.id
+              : `memory-${index}-${Date.now()}`,
+          category: ALLOWED_MEMORY_CATEGORIES.includes(fact.category)
+            ? fact.category
+            : "معلومات عامة",
+          subject:
+            typeof fact.subject === "string" && fact.subject.trim()
+              ? fact.subject.trim()
+              : `معلومة محفوظة ${index + 1}`,
+          content: fact.content.trim(),
+          updatedAt:
+            typeof fact.updatedAt === "string"
+              ? fact.updatedAt
+              : new Date().toISOString(),
+        };
+      }
+
+      return null;
+    })
+    .filter((fact): fact is MemoryFact => fact !== null);
+
+  return { userName, facts };
+}
+
+function mergeMemoryUpdates(
+  currentMemory: Memory,
+  updates: IncomingMemoryUpdate[]
+): Memory {
+  const nextFacts = [...currentMemory.facts];
+
+  updates.slice(0, 5).forEach((update) => {
+    if (
+      !update ||
+      !ALLOWED_MEMORY_CATEGORIES.includes(update.category) ||
+      typeof update.subject !== "string" ||
+      typeof update.content !== "string"
+    ) {
+      return;
+    }
+
+    const subject = update.subject.trim();
+    const content = update.content.trim();
+
+    if (
+      !subject ||
+      !content ||
+      subject.length > 80 ||
+      content.length > 300
+    ) {
+      return;
+    }
+
+    const existingIndex = nextFacts.findIndex(
+      (fact) =>
+        fact.category === update.category &&
+        normalizeArabicText(fact.subject) ===
+          normalizeArabicText(subject)
+    );
+
+    const updatedFact: MemoryFact = {
+      id:
+        existingIndex >= 0
+          ? nextFacts[existingIndex].id
+          : `memory-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      category: update.category,
+      subject,
+      content,
+      updatedAt: new Date().toISOString(),
+    };
+
+    if (existingIndex >= 0) {
+      nextFacts[existingIndex] = updatedFact;
+    } else {
+      nextFacts.push(updatedFact);
+    }
+  });
+
+  return {
+    ...currentMemory,
+    facts: nextFacts.slice(-200),
+  };
 }
 
 function extractTaskFields(source: string) {
@@ -258,10 +391,7 @@ export default function AssistantPage() {
 
       if (savedMemory) {
         const parsed = JSON.parse(savedMemory);
-        setMemory({
-          userName: parsed.userName || "",
-          facts: Array.isArray(parsed.facts) ? parsed.facts : [],
-        });
+        setMemory(migrateMemory(parsed));
       }
     } catch (error) {
       console.error("Loading error:", error);
@@ -276,9 +406,20 @@ export default function AssistantPage() {
     }
   }, [messages, ready]);
 
+  useEffect(() => {
+    if (ready) {
+      localStorage.setItem(MEMORY_KEY, JSON.stringify(memory));
+    }
+  }, [memory, ready]);
+
   function saveMemory(next: Memory) {
     setMemory(next);
-    localStorage.setItem(MEMORY_KEY, JSON.stringify(next));
+
+    try {
+      localStorage.setItem(MEMORY_KEY, JSON.stringify(next));
+    } catch (error) {
+      console.error("Memory saving error:", error);
+    }
   }
 
   function newConversation() {
@@ -344,7 +485,6 @@ export default function AssistantPage() {
     return project?.name || "بدون مشروع";
   }
 
-  // إضافة مهمة جديدة بعد موافقة المستخدم
   function confirmAddTask() {
     if (!pendingAction) return;
 
@@ -415,7 +555,6 @@ export default function AssistantPage() {
     addAssistantMessage("تم إلغاء إضافة المهمة. لم يتم تغيير أي بيانات.");
   }
 
-  // تنفيذ التعديل أو الحذف بعد موافقة المستخدم
   function confirmTaskEdit() {
     if (!pendingEditAction) return;
 
@@ -622,7 +761,7 @@ export default function AssistantPage() {
       { role: "user", text },
     ];
 
-    let nextMemory = {
+    let nextMemory: Memory = {
       ...memory,
       facts: [...memory.facts],
     };
@@ -642,8 +781,21 @@ export default function AssistantPage() {
     if (factMatch) {
       const fact = factMatch[1].trim();
 
-      if (fact && !nextMemory.facts.includes(fact)) {
-        nextMemory.facts.push(fact);
+      if (
+        fact &&
+        !nextMemory.facts.some(
+          (item) =>
+            normalizeArabicText(item.content) ===
+            normalizeArabicText(fact)
+        )
+      ) {
+        nextMemory.facts.push({
+          id: `manual-${Date.now()}`,
+          category: "معلومات عامة",
+          subject: `معلومة يدوية ${Date.now()}`,
+          content: fact,
+          updatedAt: new Date().toISOString(),
+        });
       }
     }
 
@@ -654,7 +806,6 @@ export default function AssistantPage() {
     setMessages(updatedMessages);
     setInput("");
 
-    // عرض المهام المتأخرة
     if (
       /(?:اعرض|اظهر|وريني|هات|قائمة)\s+(?:لي\s+)?(?:كل\s+)?المهام\s+(?:المتأخرة|المتاخرة)/u.test(
         normalizeArabicText(text)
@@ -665,7 +816,6 @@ export default function AssistantPage() {
       return;
     }
 
-    // عرض المهام القريبة خلال 7 أيام
     if (
       /(?:اعرض|اظهر|وريني|هات|قائمة)\s+(?:لي\s+)?(?:كل\s+)?المهام\s+(?:القادمة|القادمه|القريبة|القريبه)/u.test(
         normalizeArabicText(text)
@@ -676,7 +826,6 @@ export default function AssistantPage() {
       return;
     }
 
-    // حذف مهمة بعد موافقة المستخدم
     const deleteMatch = text.match(
       /^\s*(?:احذف|امسح|الغ|ألغِ)\s+(?:المهمة|مهمة)\s*[:：-]?\s*(.+?)\s*[.!؟?]?\s*$/u
     );
@@ -695,7 +844,6 @@ export default function AssistantPage() {
       return;
     }
 
-    // تعديل وصف المهمة
     const descriptionMatch = text.match(
       /(?:غيّر|غير|عدّل|عدل)\s+(?:وصف|الوصف)\s+(?:المهمة\s+)?(.+?)\s+(?:إلى|الى)\s+(.+)/u
     );
@@ -714,7 +862,6 @@ export default function AssistantPage() {
       return;
     }
 
-    // تعديل أولوية المهمة
     const priorityMatch = text.match(
       /(?:غيّر|غير|عدّل|عدل)\s+(?:أولوية|الاولوية|الأولوية)\s+(?:المهمة\s+)?(.+?)\s+(?:إلى|الى)\s+(.+)/u
     );
@@ -742,7 +889,6 @@ export default function AssistantPage() {
       return;
     }
 
-    // تعديل موعد التسليم
     const dueDateMatch = text.match(
       /(?:غيّر|غير|عدّل|عدل)\s+(?:موعد تسليم|موعد التسليم|تاريخ تسليم|تاريخ التسليم)\s+(?:المهمة\s+)?(.+?)\s+(?:إلى|الى)\s+(.+)/u
     );
@@ -770,7 +916,6 @@ export default function AssistantPage() {
       return;
     }
 
-    // تغيير حالة مهمة
     const statusMatch = text.match(
       /(?:غيّر|غير|عدّل|عدل)\s+حالة\s+(?:المهمة|مهمة)\s*[:：-]?\s*(.+?)\s+(?:إلى|الى)\s+(قادم|قيد التنفيذ|مكتمل)/u
     );
@@ -789,7 +934,6 @@ export default function AssistantPage() {
       return;
     }
 
-    // إسناد مهمة إلى عضو فريق
     const assignMatch = text.match(
       /^\s*(?:اسند|أسند|عيّن|عين|كلّف|كلف)\s+(?:المهمة|مهمة)\s*[:：-]?\s*(.+?)\s+(?:إلى|الى)\s+(.+?)\s*[.!؟?]?\s*$/u
     );
@@ -843,7 +987,6 @@ export default function AssistantPage() {
       return;
     }
 
-    // إضافة مهمة جديدة بكل تفاصيلها
     const addTaskMatch = text.match(
       /(?:أضف|ضيف|أنشئ|اعمل)\s+مهمة\s+(.+?)\s+(?:لمشروع|في مشروع)\s+(.+)/u
     );
@@ -948,7 +1091,6 @@ export default function AssistantPage() {
       return;
     }
 
-    // الأسئلة العادية إلى Gemini
     setLoading(true);
 
     try {
@@ -982,7 +1124,42 @@ export default function AssistantPage() {
         throw new Error("المساعد لم يرجع ردًا.");
       }
 
-      addAssistantMessage(data.reply);
+      let finalReply = data.reply;
+
+      if (Array.isArray(data.memoryUpdates) && data.memoryUpdates.length) {
+        const updatedMemory = mergeMemoryUpdates(
+          nextMemory,
+          data.memoryUpdates
+        );
+
+        const oldMemoryJson = JSON.stringify(nextMemory.facts);
+        const newMemoryJson = JSON.stringify(updatedMemory.facts);
+
+        if (oldMemoryJson !== newMemoryJson) {
+          saveMemory(updatedMemory);
+
+          const savedSubjects = data.memoryUpdates
+            .filter(
+              (item: any) =>
+                item &&
+                ALLOWED_MEMORY_CATEGORIES.includes(item.category) &&
+                typeof item.subject === "string" &&
+                typeof item.content === "string" &&
+                item.subject.trim() &&
+                item.content.trim() &&
+                item.subject.length <= 80 &&
+                item.content.length <= 300
+            )
+            .slice(0, 5)
+            .map((item: IncomingMemoryUpdate) => item.subject.trim());
+
+          if (savedSubjects.length) {
+            finalReply += `\n\n🧠 تم تحديث الذاكرة بمعلومات عن: ${savedSubjects.join("، ")}`;
+          }
+        }
+      }
+
+      addAssistantMessage(finalReply);
     } catch (error) {
       console.error("Assistant error:", error);
 
@@ -1051,7 +1228,6 @@ export default function AssistantPage() {
           </button>
         </header>
 
-        {/* الذاكرة الدائمة */}
         <section
           style={{
             background: "#1e293b",
@@ -1066,7 +1242,7 @@ export default function AssistantPage() {
 
           {memory.facts.map((fact, index) => (
             <div
-              key={`${index}-${fact}`}
+              key={fact.id}
               style={{
                 display: "flex",
                 justifyContent: "space-between",
@@ -1078,7 +1254,13 @@ export default function AssistantPage() {
                 borderRadius: 8,
               }}
             >
-              <span>{fact}</span>
+              <div style={{ flex: 1 }}>
+                <small style={{ color: "#93c5fd" }}>
+                  {fact.category} — {fact.subject}
+                </small>
+                <div style={{ marginTop: 4 }}>{fact.content}</div>
+              </div>
+
               <button onClick={() => deleteFact(index)}>
                 حذف
               </button>
@@ -1092,7 +1274,6 @@ export default function AssistantPage() {
           )}
         </section>
 
-        {/* المحادثة */}
         <section
           style={{
             background: "#1e293b",
@@ -1135,7 +1316,6 @@ export default function AssistantPage() {
           {loading && <p>المساعد يكتب الآن...</p>}
         </section>
 
-        {/* تأكيد إضافة مهمة */}
         {pendingAction && (
           <section
             style={{
@@ -1170,7 +1350,6 @@ export default function AssistantPage() {
           </section>
         )}
 
-        {/* تأكيد تعديل أو حذف مهمة */}
         {pendingEditAction && (
           <section
             style={{
@@ -1209,7 +1388,6 @@ export default function AssistantPage() {
           </section>
         )}
 
-        {/* إدخال الرسائل */}
         <div
           style={{
             display: "flex",
