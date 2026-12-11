@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { addActivity } from "../../../lib/activity";
@@ -63,7 +63,7 @@ function getTodayDate() {
   return `${year}-${month}-${day}`;
 }
 
-export default function ProjectDetailsPage() {
+function ProjectDetailsContent() {
   const params = useParams();
   const projectId = Number(params.id);
 
@@ -92,16 +92,16 @@ export default function ProjectDetailsPage() {
       const savedMembers = localStorage.getItem("mohamed-os-team");
 
       if (savedProjects) {
-        const parsed = JSON.parse(savedProjects);
-        if (Array.isArray(parsed)) setProjects(parsed);
+        const parsed: unknown = JSON.parse(savedProjects);
+        if (Array.isArray(parsed)) setProjects(parsed as Project[]);
       }
 
       if (savedTasks) {
-        const parsed = JSON.parse(savedTasks);
+        const parsed: unknown = JSON.parse(savedTasks);
 
         if (Array.isArray(parsed)) {
           setTasks(
-            parsed.map((task) => ({
+            parsed.map((task: Task) => ({
               ...task,
               description: task.description ?? "",
               projectId: task.projectId ?? null,
@@ -114,8 +114,8 @@ export default function ProjectDetailsPage() {
       }
 
       if (savedMembers) {
-        const parsed = JSON.parse(savedMembers);
-        if (Array.isArray(parsed)) setMembers(parsed);
+        const parsed: unknown = JSON.parse(savedMembers);
+        if (Array.isArray(parsed)) setMembers(parsed as Member[]);
       }
     } catch {
       console.error("تعذر تحميل البيانات");
@@ -898,5 +898,22 @@ export default function ProjectDetailsPage() {
         </footer>
       </div>
     </main>
+  );
+}
+
+export default function ProjectDetailsPage() {
+  return (
+    <Suspense
+      fallback={
+        <main
+          dir="rtl"
+          className="min-h-screen bg-slate-50 p-10 text-center"
+        >
+          جاري تحميل المشروع...
+        </main>
+      }
+    >
+      <ProjectDetailsContent />
+    </Suspense>
   );
 }

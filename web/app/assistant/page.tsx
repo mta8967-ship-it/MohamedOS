@@ -118,6 +118,9 @@ type AssistantAction =
 
 const CHAT_KEY = "mohamed-os-assistant-chat";
 const MEMORY_KEY = "mohamed-os-permanent-memory";
+const TASKS_KEY = "mohamed-os-tasks";
+const PROJECTS_KEY = "mohamed-os-projects";
+const TEAM_KEY = "mohamed-os-team";
 
 const ALLOWED_MEMORY_CATEGORIES = [
   "العمل",
@@ -136,7 +139,7 @@ const welcome: Message = {
 const TASK_FIELD_PATTERN =
   /(وصف المهمة|وصفها|الوصف|الأولوية|الاولوية|موعد التسليم|تاريخ التسليم|التسليم|العضو المسؤول|المسؤول عنها|المسؤول|العضو)\s*[:：]?\s*/gu;
 
-function readLocalData(key: string): any[] {
+function readLocalData<T = any>(key: string): T[] {
   try {
     const value = localStorage.getItem(key);
     const parsed = value ? JSON.parse(value) : [];
@@ -158,15 +161,17 @@ function normalizeArabicText(value: string): string {
     .toLowerCase();
 }
 
+// تم إصلاح أنواع البيانات هنا لمنع خطأ TypeScript الخاص بـ fact
 function migrateMemory(raw: any): Memory {
   const userName =
     typeof raw?.userName === "string" ? raw.userName : "";
 
-  const rawFacts = Array.isArray(raw?.facts) ? raw.facts : [];
+  const rawFacts: unknown[] = Array.isArray(raw?.facts)
+    ? raw.facts.slice(0, 200)
+    : [];
 
   const facts: MemoryFact[] = rawFacts
-    .slice(0, 200)
-    .map((fact: any, index: number): MemoryFact | null => {
+    .map((fact: unknown, index: number): MemoryFact | null => {
       if (typeof fact === "string" && fact.trim()) {
         return {
           id: `legacy-${index}-${Date.now()}`,
@@ -178,33 +183,45 @@ function migrateMemory(raw: any): Memory {
       }
 
       if (
-        fact &&
-        typeof fact.content === "string" &&
-        typeof fact.category === "string"
+        fact !== null &&
+        typeof fact === "object" &&
+        "content" in fact &&
+        "category" in fact
       ) {
+        const item = fact as Record<string, unknown>;
+
+        if (
+          typeof item.content !== "string" ||
+          typeof item.category !== "string"
+        ) {
+          return null;
+        }
+
         return {
           id:
-            typeof fact.id === "string"
-              ? fact.id
+            typeof item.id === "string"
+              ? item.id
               : `memory-${index}-${Date.now()}`,
-          category: ALLOWED_MEMORY_CATEGORIES.includes(fact.category)
-            ? fact.category
+          category: ALLOWED_MEMORY_CATEGORIES.includes(item.category)
+            ? item.category
             : "معلومات عامة",
           subject:
-            typeof fact.subject === "string" && fact.subject.trim()
-              ? fact.subject.trim()
+            typeof item.subject === "string" && item.subject.trim()
+              ? item.subject.trim()
               : `معلومة محفوظة ${index + 1}`,
-          content: fact.content.trim(),
+          content: item.content.trim(),
           updatedAt:
-            typeof fact.updatedAt === "string"
-              ? fact.updatedAt
+            typeof item.updatedAt === "string"
+              ? item.updatedAt
               : new Date().toISOString(),
         };
       }
 
       return null;
     })
-    .filter((fact): fact is MemoryFact => fact !== null);
+    .filter(
+      (fact: MemoryFact | null): fact is MemoryFact => fact !== null
+    );
 
   return { userName, facts };
 }
@@ -305,27 +322,19 @@ function extractTaskFields(source: string) {
 function normalizePriority(value: string): string | null {
   const normalized = normalizeArabicText(value);
 
-  if (
-    ["عاجلة", "عاجل", "حرجة", "مرتفع جدا"].includes(normalized)
-  ) {
+  if (["عاجلة", "عاجل", "حرجة", "مرتفع جدا"].includes(normalized)) {
     return "عاجلة";
   }
 
-  if (
-    ["عالية", "عالي", "مرتفع", "high"].includes(normalized)
-  ) {
+  if (["عالية", "عالي", "مرتفع", "high"].includes(normalized)) {
     return "عالية";
   }
 
-  if (
-    ["متوسطة", "متوسط", "عادي", "medium"].includes(normalized)
-  ) {
+  if (["متوسطة", "متوسط", "عادي", "medium"].includes(normalized)) {
     return "متوسطة";
   }
 
-  if (
-    ["منخفضة", "منخفض", "قليلة", "low"].includes(normalized)
-  ) {
+  if (["منخفضة", "منخفض", "قليلة", "low"].includes(normalized)) {
     return "منخفضة";
   }
 
@@ -384,12 +393,6 @@ function formatDate(date: string): string {
   return `${day}/${month}/${year}`;
 }
 
-function getStatusLabel(status: string): string {
-  if (status === "مكتمل") return "مكتملة";
-  if (status === "قيد التنفيذ") return "قيد التنفيذ";
-  return "قادمة";
-}
-
 function normalizeTaskStatus(value: string): string | null {
   const normalized = normalizeArabicText(value);
 
@@ -422,6 +425,12 @@ function normalizeTaskStatus(value: string): string | null {
   }
 
   return null;
+}
+
+function getStatusLabel(status: string): string {
+  if (normalizeTaskStatus(status) === "مكتمل") return "مكتملة";
+  if (normalizeTaskStatus(status) === "قيد التنفيذ") return "قيد التنفيذ";
+  return "قادمة";
 }
 
 export default function AssistantPage() {
@@ -515,7 +524,7 @@ export default function AssistantPage() {
   }
 
   function findUniqueTask(taskTitle: string): Task | null {
-    const tasks: Task[] = readLocalData("mohamed-os-tasks");
+    const tasks: Task[] = readLocalData(TASKS_KEY);
     const normalizedTitle = normalizeArabicText(taskTitle);
 
     const matchingTasks = tasks.filter(
@@ -539,7 +548,7 @@ export default function AssistantPage() {
   }
 
   function getProjectName(projectId: number | null): string {
-    const projects: Project[] = readLocalData("mohamed-os-projects");
+    const projects: Project[] = readLocalData(PROJECTS_KEY);
 
     const project = projects.find(
       (item) => Number(item.id) === Number(projectId)
@@ -552,7 +561,7 @@ export default function AssistantPage() {
     member: TeamMember | null;
     error: string | null;
   } {
-    const team: TeamMember[] = readLocalData("mohamed-os-team");
+    const team: TeamMember[] = readLocalData(TEAM_KEY);
     const normalizedName = normalizeArabicText(memberName);
 
     if (
@@ -598,9 +607,9 @@ export default function AssistantPage() {
   function confirmAddTask() {
     if (!pendingAction) return;
 
-    const projects: Project[] = readLocalData("mohamed-os-projects");
-    const tasks: Task[] = readLocalData("mohamed-os-tasks");
-    const team: TeamMember[] = readLocalData("mohamed-os-team");
+    const projects: Project[] = readLocalData(PROJECTS_KEY);
+    const tasks: Task[] = readLocalData(TASKS_KEY);
+    const team: TeamMember[] = readLocalData(TEAM_KEY);
 
     const projectStillExists = projects.some(
       (project) => Number(project.id) === pendingAction.projectId
@@ -641,17 +650,24 @@ export default function AssistantPage() {
 
     const updatedTasks = [...tasks, newTask];
 
-    localStorage.setItem(
-      "mohamed-os-tasks",
-      JSON.stringify(updatedTasks)
-    );
+    try {
+      localStorage.setItem(TASKS_KEY, JSON.stringify(updatedTasks));
+    } catch (error) {
+      console.error("Task saving error:", error);
+      addAssistantMessage("حدث خطأ أثناء حفظ المهمة. لم يتم تأكيد إضافتها.");
+      return;
+    }
 
-    addActivity(
-      "إضافة مهمة",
-      `تمت إضافة المهمة: ${newTask.title} إلى مشروع ${pendingAction.projectName} | الأولوية: ${newTask.priority} | المسؤول: ${pendingAction.memberName}`,
-      "task",
-      newTask.id
-    );
+    try {
+      addActivity(
+        "إضافة مهمة",
+        `تمت إضافة المهمة: ${newTask.title} إلى مشروع ${pendingAction.projectName} | الأولوية: ${newTask.priority} | المسؤول: ${pendingAction.memberName}`,
+        "task",
+        newTask.id
+      );
+    } catch (error) {
+      console.error("Activity logging error:", error);
+    }
 
     addAssistantMessage(
       `تمت إضافة المهمة بنجاح:\n${newTask.title}\nالمشروع: ${pendingAction.projectName}\nالوصف: ${newTask.description || "بدون وصف"}\nالأولوية: ${newTask.priority}\nتاريخ التسليم: ${newTask.dueDate || "غير محدد"}\nالمسؤول: ${pendingAction.memberName}\nالحالة: قادم`
@@ -665,11 +681,12 @@ export default function AssistantPage() {
     addAssistantMessage("تم إلغاء إضافة المهمة. لم يتم تغيير أي بيانات.");
   }
 
+  // تأكيد تنفيذ التعديلات والحذف
   function confirmTaskEdit() {
     if (!pendingEditAction) return;
 
-    const tasks: Task[] = readLocalData("mohamed-os-tasks");
-    const team: TeamMember[] = readLocalData("mohamed-os-team");
+    const tasks: Task[] = readLocalData(TASKS_KEY);
+    const team: TeamMember[] = readLocalData(TEAM_KEY);
 
     const taskIndex = tasks.findIndex(
       (task) => Number(task.id) === pendingEditAction.taskId
@@ -687,6 +704,18 @@ export default function AssistantPage() {
     const task = updatedTasks[taskIndex];
 
     if (pendingEditAction.kind === "delete") {
+      const confirmed = window.confirm(
+        `هل أنت متأكد من حذف المهمة "${task.title}" نهائيًا؟`
+      );
+
+      if (!confirmed) {
+        addAssistantMessage(
+          "تم إلغاء الحذف. المهمة ما زالت موجودة ولم يتم تغيير أي بيانات."
+        );
+        setPendingEditAction(null);
+        return;
+      }
+
       updatedTasks.splice(taskIndex, 1);
     } else if (pendingEditAction.kind === "status") {
       updatedTasks[taskIndex] = {
@@ -727,10 +756,16 @@ export default function AssistantPage() {
       };
     }
 
-    localStorage.setItem(
-      "mohamed-os-tasks",
-      JSON.stringify(updatedTasks)
-    );
+    try {
+      localStorage.setItem(TASKS_KEY, JSON.stringify(updatedTasks));
+    } catch (error) {
+      console.error("Task saving error:", error);
+      addAssistantMessage(
+        "حدث خطأ أثناء حفظ التعديل. لم أتمكن من تأكيد تنفيذ العملية."
+      );
+      setPendingEditAction(null);
+      return;
+    }
 
     const actionLabels: Record<string, string> = {
       delete: "حذف مهمة",
@@ -764,12 +799,16 @@ export default function AssistantPage() {
         break;
     }
 
-    addActivity(
-      actionLabels[pendingEditAction.kind],
-      `${details} | المشروع: ${pendingEditAction.projectName}`,
-      "task",
-      pendingEditAction.taskId
-    );
+    try {
+      addActivity(
+        actionLabels[pendingEditAction.kind],
+        `${details} | المشروع: ${pendingEditAction.projectName}`,
+        "task",
+        pendingEditAction.taskId
+      );
+    } catch (error) {
+      console.error("Activity logging error:", error);
+    }
 
     let result = "تم تنفيذ العملية بنجاح.";
 
@@ -811,7 +850,7 @@ export default function AssistantPage() {
   function showTaskList(
     mode: "all" | "open" | "overdue" | "upcoming"
   ) {
-    const tasks: Task[] = readLocalData("mohamed-os-tasks");
+    const tasks: Task[] = readLocalData(TASKS_KEY);
     const today = getLocalDateString();
 
     const endDate = new Date();
@@ -819,19 +858,24 @@ export default function AssistantPage() {
     const nextWeek = getLocalDateString(endDate);
 
     const filtered = tasks.filter((task) => {
+      const status = normalizeTaskStatus(task.status);
+
       if (mode === "all") return true;
 
       if (mode === "open") {
-        return task.status !== "مكتمل";
+        return status !== "مكتمل";
       }
 
-      if (!task.dueDate || task.status === "مكتمل") return false;
+      if (!task.dueDate || status === "مكتمل") return false;
+
+      const dueDate = normalizeDueDate(task.dueDate);
+      if (!dueDate) return false;
 
       if (mode === "overdue") {
-        return task.dueDate < today;
+        return dueDate < today;
       }
 
-      return task.dueDate >= today && task.dueDate <= nextWeek;
+      return dueDate >= today && dueDate <= nextWeek;
     });
 
     if (filtered.length === 0) {
@@ -846,8 +890,8 @@ export default function AssistantPage() {
       return;
     }
 
-    const projects: Project[] = readLocalData("mohamed-os-projects");
-    const team: TeamMember[] = readLocalData("mohamed-os-team");
+    const projects: Project[] = readLocalData(PROJECTS_KEY);
+    const team: TeamMember[] = readLocalData(TEAM_KEY);
 
     const sortedTasks = [...filtered].sort((a, b) => {
       if (!a.dueDate && !b.dueDate) return 0;
@@ -882,6 +926,61 @@ export default function AssistantPage() {
 
     addAssistantMessage(
       `${titles[mode]} (${filtered.length}):\n\n${lines.join("\n\n")}`
+    );
+  }
+
+  function showProjectTasks(requestedProject: string) {
+    const projects: Project[] = readLocalData(PROJECTS_KEY);
+    const tasks: Task[] = readLocalData(TASKS_KEY);
+    const team: TeamMember[] = readLocalData(TEAM_KEY);
+
+    const matchingProjects = projects.filter(
+      (project) =>
+        normalizeArabicText(project.name) ===
+        normalizeArabicText(requestedProject)
+    );
+
+    if (matchingProjects.length === 0) {
+      addAssistantMessage(
+        `لم أجد مشروعًا باسم "${requestedProject}".`
+      );
+      return;
+    }
+
+    if (matchingProjects.length > 1) {
+      addAssistantMessage(
+        "وجدت أكثر من مشروع بنفس الاسم. حدّد المشروع المقصود."
+      );
+      return;
+    }
+
+    const project = matchingProjects[0];
+
+    const projectTasks = tasks.filter(
+      (task) => Number(task.projectId) === Number(project.id)
+    );
+
+    if (projectTasks.length === 0) {
+      addAssistantMessage(
+        `لا توجد مهام مسجلة في مشروع ${project.name} حاليًا.`
+      );
+      return;
+    }
+
+    const lines = projectTasks.map((task, index) => {
+      const member = team.find(
+        (item) => Number(item.id) === Number(task.assignedTo)
+      );
+
+      return `${index + 1}. ${task.title}
+الحالة: ${getStatusLabel(task.status)}
+الأولوية: ${task.priority || "متوسطة"}
+التسليم: ${formatDate(task.dueDate || "")}
+المسؤول: ${member?.name || "غير محدد"}`;
+    });
+
+    addAssistantMessage(
+      `مهام مشروع ${project.name} (${projectTasks.length}):\n\n${lines.join("\n\n")}`
     );
   }
 
@@ -921,7 +1020,7 @@ export default function AssistantPage() {
         return true;
       }
 
-      const projects: Project[] = readLocalData("mohamed-os-projects");
+      const projects: Project[] = readLocalData(PROJECTS_KEY);
 
       const matchingProjects = projects.filter(
         (project) =>
@@ -1219,6 +1318,15 @@ export default function AssistantPage() {
 
     const normalizedText = normalizeArabicText(text);
 
+    const projectTasksMatch = text.match(
+      /(?:اعرض|اظهر|وريني|هات)\s+(?:لي\s+)?(?:كل\s+)?(?:مهام|المهام)\s+(?:مشروع|المشروع)\s+(.+?)\s*[.!؟?]*$/u
+    );
+
+    if (projectTasksMatch) {
+      showProjectTasks(projectTasksMatch[1].trim());
+      return;
+    }
+
     if (
       /(?:اعرض|اظهر|وريني|هات|قائمة)\s+(?:لي\s+)?(?:كل\s+)?المهام\s+(?:المتأخرة|المتاخرة)/u.test(
         normalizedText
@@ -1236,6 +1344,24 @@ export default function AssistantPage() {
       normalizedText.includes("المهام القادمة")
     ) {
       showTaskList("upcoming");
+      return;
+    }
+
+    if (
+      /(?:اعرض|اظهر|وريني|هات|قائمة)\s+(?:لي\s+)?(?:كل\s+)?المهام\s+(?:المفتوحة|المفتوحه)/u.test(
+        normalizedText
+      )
+    ) {
+      showTaskList("open");
+      return;
+    }
+
+    if (
+      /^(?:اعرض|اظهر|وريني|هات|قائمة)\s+(?:لي\s+)?(?:كل\s+)?المهام\s*[.!؟?]*$/u.test(
+        normalizedText
+      )
+    ) {
+      showTaskList("all");
       return;
     }
 
@@ -1275,7 +1401,56 @@ export default function AssistantPage() {
       return;
     }
 
-    // صياغة طبيعية للأولوية: "خلّي مهمة X عاجلة"
+    let naturalStatusTask = "";
+    let naturalStatusValue = "";
+
+    const startTaskMatch = text.match(
+      /^\s*ابدأ\s+تنفيذ\s+(?:المهمة\s+|مهمة\s+)?(.+?)\s*[.!؟?]*$/u
+    );
+
+    const setStatusMatch = text.match(
+      /^\s*(?:خلّي|خلي|اجعل)\s+(?:المهمة\s+|مهمة\s+)?(.+?)\s+(قادم|قادمة|قيد التنفيذ|مكتمل|مكتملة)\s*[.!؟?]*$/u
+    );
+
+    const returnStatusMatch = text.match(
+      /^\s*رجّع\s+(?:المهمة\s+|مهمة\s+)?(.+?)\s+(?:إلى|الى|لـ|ل)\s*(قادم|قادمة|قيد التنفيذ|مكتمل|مكتملة)\s*[.!؟?]*$/u
+    );
+
+    if (startTaskMatch) {
+      naturalStatusTask = startTaskMatch[1].trim();
+      naturalStatusValue = "قيد التنفيذ";
+    } else if (setStatusMatch) {
+      naturalStatusTask = setStatusMatch[1].trim();
+      naturalStatusValue = setStatusMatch[2].trim();
+    } else if (returnStatusMatch) {
+      naturalStatusTask = returnStatusMatch[1].trim();
+      naturalStatusValue = returnStatusMatch[2].trim();
+    }
+
+    if (naturalStatusTask) {
+      const task = findUniqueTask(naturalStatusTask);
+      if (!task) return;
+
+      const status = normalizeTaskStatus(naturalStatusValue);
+
+      if (!status) {
+        addAssistantMessage(
+          "الحالة غير معروفة. الحالات المتاحة: قادم، قيد التنفيذ، مكتمل."
+        );
+        return;
+      }
+
+      setPendingEditAction({
+        kind: "status",
+        taskId: Number(task.id),
+        taskTitle: task.title,
+        projectName: getProjectName(task.projectId),
+        newStatus: status,
+      });
+
+      return;
+    }
+
     const naturalPriorityMatch = text.match(
       /^(?:خلّي|خلي|اجعل)\s+(?:المهمة\s+|مهمة\s+)?(.+?)\s+(عاجلة|عاجل|عالية|عالي|متوسطة|متوسط|منخفضة|منخفض)\s*[.!؟?]*$/u
     );
@@ -1357,19 +1532,28 @@ export default function AssistantPage() {
     }
 
     const statusMatch = text.match(
-      /(?:غيّر|غير|عدّل|عدل)\s+حالة\s+(?:المهمة|مهمة)\s*[:：-]?\s*(.+?)\s+(?:إلى|الى)\s+(قادم|قيد التنفيذ|مكتمل)/u
+      /(?:غيّر|غير|عدّل|عدل)\s+حالة\s+(?:المهمة|مهمة)\s*[:：-]?\s*(.+?)\s+(?:إلى|الى)\s+(قادم|قادمة|قيد التنفيذ|مكتمل|مكتملة)/u
     );
 
     if (statusMatch) {
       const task = findUniqueTask(statusMatch[1].trim());
       if (!task) return;
 
+      const status = normalizeTaskStatus(statusMatch[2]);
+
+      if (!status) {
+        addAssistantMessage(
+          "الحالة غير معروفة. استخدم قادم أو قيد التنفيذ أو مكتمل."
+        );
+        return;
+      }
+
       setPendingEditAction({
         kind: "status",
         taskId: Number(task.id),
         taskTitle: task.title,
         projectName: getProjectName(task.projectId),
-        newStatus: statusMatch[2].trim(),
+        newStatus: status,
       });
       return;
     }
@@ -1405,7 +1589,6 @@ export default function AssistantPage() {
       return;
     }
 
-    // إضافة مهمة بصيغ طبيعية متعددة
     const addTaskMatch = text.match(
       /(?:محتاج\s+)?(?:عايز\s+)?(?:تضيف|ضيف|أضف|اضف|أنشئ|انشئ|اعمل)\s+مهمة\s+(?:اسمها\s+)?(.+?)\s+(?:لمشروع|في مشروع)\s+(.+)/u
     );
@@ -1416,7 +1599,7 @@ export default function AssistantPage() {
       const projectName = extracted.projectName;
       const fields = extracted.fields;
 
-      const projects: Project[] = readLocalData("mohamed-os-projects");
+      const projects: Project[] = readLocalData(PROJECTS_KEY);
 
       const matchingProjects = projects.filter(
         (item) =>
@@ -1500,9 +1683,9 @@ export default function AssistantPage() {
     setLoading(true);
 
     try {
-      const projects = readLocalData("mohamed-os-projects");
-      const tasks = readLocalData("mohamed-os-tasks");
-      const team = readLocalData("mohamed-os-team");
+      const projects = readLocalData(PROJECTS_KEY);
+      const tasks = readLocalData(TASKS_KEY);
+      const team = readLocalData(TEAM_KEY);
 
       const response = await fetch("/api/assistant", {
         method: "POST",
@@ -1567,17 +1750,8 @@ export default function AssistantPage() {
 
       const action = (data.action || null) as AssistantAction;
 
-      if (action?.type === "list_tasks") {
-        const handled = prepareAssistantAction(action);
-
-        if (!handled) {
-          addAssistantMessage(finalReply);
-        }
-
-        return;
-      }
-
       if (
+        action?.type === "list_tasks" ||
         action?.type === "add_task" ||
         action?.type === "edit_task"
       ) {
@@ -1609,7 +1783,7 @@ export default function AssistantPage() {
 
     switch (pendingEditAction.kind) {
       case "delete":
-        return "سيتم حذف المهمة نهائيًا.";
+        return "سيتم حذف المهمة نهائيًا بعد تأكيدك مرتين.";
       case "status":
         return `الحالة الجديدة: ${pendingEditAction.newStatus}`;
       case "assign":
