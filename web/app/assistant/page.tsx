@@ -1,6 +1,8 @@
+
 "use client";
 
 import { useEffect, useState } from "react";
+import { addActivity } from "../../lib/activity";
 
 type Message = {
   role: "user" | "assistant";
@@ -29,6 +31,9 @@ type Task = {
   status: string;
   projectId: number | null;
   assignedTo?: number | null;
+  description?: string;
+  priority?: string;
+  dueDate?: string;
 };
 
 type TeamMember = {
@@ -42,8 +47,13 @@ type TeamMember = {
 
 type PendingAction = {
   title: string;
+  description: string;
   projectId: number;
   projectName: string;
+  priority: string;
+  dueDate: string;
+  assignedTo: number | null;
+  memberName: string;
 };
 
 type PendingTaskEdit = {
@@ -64,6 +74,9 @@ const welcome: Message = {
   text: "أهلًا بك! أنا مساعد Mohamed OS. أقدر أساعدك في مشاريعك ومهامك ودراستك وعملك.",
 };
 
+const TASK_FIELD_PATTERN =
+  /(وصف المهمة|وصفها|الوصف|الأولوية|الاولوية|موعد التسليم|تاريخ التسليم|التسليم|العضو المسؤول|المسؤول عنها|المسؤول|العضو)\s*[:：]?\s*/gu;
+
 function readLocalData(key: string): any[] {
   try {
     const value = localStorage.getItem(key);
@@ -74,7 +87,6 @@ function readLocalData(key: string): any[] {
   }
 }
 
-// توحيد الكتابة العربية لتسهيل مطابقة الأسماء
 function normalizeArabicText(value: string): string {
   return value
     .normalize("NFKC")
@@ -85,6 +97,109 @@ function normalizeArabicText(value: string): string {
     .replace(/\s+/g, " ")
     .trim()
     .toLowerCase();
+}
+
+function extractTaskFields(source: string) {
+  const matches = [...source.matchAll(TASK_FIELD_PATTERN)];
+
+  const projectName = source
+    .slice(0, matches[0]?.index ?? source.length)
+    .trim();
+
+  const fields: Record<string, string> = {};
+
+  matches.forEach((match, index) => {
+    const label = match[1];
+    const start = (match.index ?? 0) + match[0].length;
+    const nextMatch = matches[index + 1];
+
+    const end = nextMatch?.index ?? source.length;
+    const value = source.slice(start, end).trim();
+
+    if (
+      ["وصف المهمة", "وصفها", "الوصف"].includes(label)
+    ) {
+      fields.description = value;
+    } else if (
+      ["الأولوية", "الاولوية"].includes(label)
+    ) {
+      fields.priority = value;
+    } else if (
+      ["موعد التسليم", "تاريخ التسليم", "التسليم"].includes(label)
+    ) {
+      fields.dueDate = value;
+    } else if (
+      ["العضو المسؤول", "المسؤول عنها", "المسؤول", "العضو"].includes(label)
+    ) {
+      fields.memberName = value;
+    }
+  });
+
+  return { projectName, fields };
+}
+
+function normalizePriority(value: string): string | null {
+  const normalized = normalizeArabicText(value);
+
+  if (
+    ["عاجلة", "عاجل", "حرجة", "مرتفع جدا"].includes(normalized)
+  ) {
+    return "عاجلة";
+  }
+
+  if (
+    ["عالية", "عالي", "مرتفع", "high"].includes(normalized)
+  ) {
+    return "عالية";
+  }
+
+  if (
+    ["متوسطة", "متوسط", "عادي", "medium"].includes(normalized)
+  ) {
+    return "متوسطة";
+  }
+
+  if (
+    ["منخفضة", "منخفض", "قليلة", "low"].includes(normalized)
+  ) {
+    return "منخفضة";
+  }
+
+  return null;
+}
+
+function normalizeDueDate(value: string): string | null {
+  const input = value.trim();
+
+  if (!input) return "";
+
+  let normalized = input;
+
+  const dmyMatch = input.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+
+  if (dmyMatch) {
+    normalized = `${dmyMatch[3]}-${dmyMatch[2].padStart(
+      2,
+      "0"
+    )}-${dmyMatch[1].padStart(2, "0")}`;
+  }
+
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(normalized)) {
+    return null;
+  }
+
+  const [year, month, day] = normalized.split("-").map(Number);
+  const date = new Date(year, month - 1, day);
+
+  if (
+    date.getFullYear() !== year ||
+    date.getMonth() !== month - 1 ||
+    date.getDate() !== day
+  ) {
+    return null;
+  }
+
+  return normalized;
 }
 
 export default function AssistantPage() {
@@ -173,8 +288,9 @@ export default function AssistantPage() {
   function confirmAddTask() {
     if (!pendingAction) return;
 
-    const projects = readLocalData("mohamed-os-projects");
+    const projects: Project[] = readLocalData("mohamed-os-projects");
     const tasks: Task[] = readLocalData("mohamed-os-tasks");
+    const team: TeamMember[] = readLocalData("mohamed-os-team");
 
     const projectStillExists = projects.some(
       (project) => Number(project.id) === pendingAction.projectId
@@ -188,13 +304,29 @@ export default function AssistantPage() {
       return;
     }
 
+    if (
+      pendingAction.assignedTo !== null &&
+      !team.some(
+        (member) => Number(member.id) === pendingAction.assignedTo
+      )
+    ) {
+      addAssistantMessage(
+        "العضو المسؤول لم يعد موجودًا في الفريق. لم يتم حفظ المهمة."
+      );
+      setPendingAction(null);
+      return;
+    }
+
     const newTask: Task = {
       id: Date.now(),
       title: pendingAction.title,
+      description: pendingAction.description,
       category: "مهمة مشروع",
       status: "قادم",
+      priority: pendingAction.priority,
+      dueDate: pendingAction.dueDate,
       projectId: pendingAction.projectId,
-      assignedTo: null,
+      assignedTo: pendingAction.assignedTo,
     };
 
     const updatedTasks = [...tasks, newTask];
@@ -204,8 +336,15 @@ export default function AssistantPage() {
       JSON.stringify(updatedTasks)
     );
 
+    addActivity(
+      "إضافة مهمة",
+      `تمت إضافة المهمة: ${newTask.title} إلى مشروع ${pendingAction.projectName} | الأولوية: ${newTask.priority} | المسؤول: ${pendingAction.memberName}`,
+      "task",
+      newTask.id
+    );
+
     addAssistantMessage(
-      `تمت إضافة المهمة بنجاح:\n${newTask.title}\nالمشروع: ${pendingAction.projectName}\nالحالة: قادم`
+      `تمت إضافة المهمة بنجاح:\n${newTask.title}\nالمشروع: ${pendingAction.projectName}\nالوصف: ${newTask.description || "بدون وصف"}\nالأولوية: ${newTask.priority}\nتاريخ التسليم: ${newTask.dueDate || "غير محدد"}\nالمسؤول: ${pendingAction.memberName}\nالحالة: قادم`
     );
 
     setPendingAction(null);
@@ -269,6 +408,29 @@ export default function AssistantPage() {
       JSON.stringify(updatedTasks)
     );
 
+    if (pendingEditAction.kind === "delete") {
+      addActivity(
+        "حذف مهمة",
+        `تم حذف المهمة: ${pendingEditAction.taskTitle} من مشروع ${pendingEditAction.projectName}`,
+        "task",
+        pendingEditAction.taskId
+      );
+    } else if (pendingEditAction.kind === "status") {
+      addActivity(
+        "تغيير حالة مهمة",
+        `تم تغيير حالة ${pendingEditAction.taskTitle} إلى ${pendingEditAction.newStatus}`,
+        "task",
+        pendingEditAction.taskId
+      );
+    } else {
+      addActivity(
+        "إسناد مهمة",
+        `تم إسناد ${pendingEditAction.taskTitle} إلى ${pendingEditAction.memberName}`,
+        "task",
+        pendingEditAction.taskId
+      );
+    }
+
     const result =
       pendingEditAction.kind === "delete"
         ? "تم حذف المهمة بنجاح."
@@ -304,7 +466,6 @@ export default function AssistantPage() {
       facts: [...memory.facts],
     };
 
-    // حفظ الاسم في الذاكرة
     const nameMatch = text.match(
       /(?:أنا اسمي|انا اسمي|اسمي)\s+([\p{L}]+)/u
     );
@@ -313,7 +474,6 @@ export default function AssistantPage() {
       nextMemory.userName = nameMatch[1];
     }
 
-    // حفظ معلومة جديدة في الذاكرة
     const factMatch = text.match(
       /^(?:افتكر|احفظ|سجل في ذاكرتك)\s*(?:أن|إن)?\s*(.+)$/u
     );
@@ -333,10 +493,7 @@ export default function AssistantPage() {
     setMessages(updatedMessages);
     setInput("");
 
-    // =========================================
     // 0. حذف مهمة بعد موافقة المستخدم
-    // =========================================
-
     const deleteMatch = text.match(
       /^\s*(?:احذف|امسح|الغ|ألغِ)\s+(?:المهمة|مهمة)\s*[:：-]?\s*(.+?)\s*[.!؟?]?\s*$/u
     );
@@ -344,9 +501,7 @@ export default function AssistantPage() {
     if (deleteMatch) {
       const taskTitle = deleteMatch[1].trim();
       const tasks: Task[] = readLocalData("mohamed-os-tasks");
-      const projects: Project[] = readLocalData(
-        "mohamed-os-projects"
-      );
+      const projects: Project[] = readLocalData("mohamed-os-projects");
       const normalizedTaskTitle = normalizeArabicText(taskTitle);
 
       const matchingTasks = tasks.filter(
@@ -381,10 +536,7 @@ export default function AssistantPage() {
       return;
     }
 
-    // =========================================
     // 1. تغيير حالة مهمة
-    // =========================================
-
     const statusMatch = text.match(
       /(?:غيّر|غير|عدّل|عدل)\s+حالة\s+(?:المهمة|مهمة)\s*[:：-]?\s*(.+?)\s+(?:إلى|الى)\s+(قادم|قيد التنفيذ|مكتمل)/u
     );
@@ -394,9 +546,7 @@ export default function AssistantPage() {
       const newStatus = statusMatch[2].trim();
 
       const tasks: Task[] = readLocalData("mohamed-os-tasks");
-      const projects: Project[] = readLocalData(
-        "mohamed-os-projects"
-      );
+      const projects: Project[] = readLocalData("mohamed-os-projects");
 
       const normalizedTaskTitle = normalizeArabicText(taskTitle);
 
@@ -406,9 +556,7 @@ export default function AssistantPage() {
       );
 
       if (matchingTasks.length === 0) {
-        addAssistantMessage(
-          `لم أجد مهمة باسم "${taskTitle}".`
-        );
+        addAssistantMessage(`لم أجد مهمة باسم "${taskTitle}".`);
         return;
       }
 
@@ -436,11 +584,7 @@ export default function AssistantPage() {
       return;
     }
 
-    // =========================================
     // 2. إسناد مهمة إلى عضو فريق
-    // يدعم: اسند المهمة: اسم المهمة إلى اسم العضو
-    // =========================================
-
     const assignMatch = text.match(
       /^\s*(?:اسند|أسند|عيّن|عين|كلّف|كلف)\s+(?:المهمة|مهمة)\s*[:：-]?\s*(.+?)\s+(?:إلى|الى)\s+(.+?)\s*[.!؟?]?\s*$/u
     );
@@ -450,9 +594,7 @@ export default function AssistantPage() {
       const memberName = assignMatch[2].trim();
 
       const tasks: Task[] = readLocalData("mohamed-os-tasks");
-      const projects: Project[] = readLocalData(
-        "mohamed-os-projects"
-      );
+      const projects: Project[] = readLocalData("mohamed-os-projects");
       const team: TeamMember[] = readLocalData("mohamed-os-team");
 
       const normalizedTaskTitle = normalizeArabicText(taskTitle);
@@ -534,31 +676,29 @@ export default function AssistantPage() {
       return;
     }
 
-    // =========================================
-    // 3. إضافة مهمة جديدة إلى مشروع
-    // =========================================
-
+    // 3. إضافة مهمة جديدة بكل تفاصيلها
     const addTaskMatch = text.match(
       /(?:أضف|ضيف|أنشئ|اعمل)\s+مهمة\s+(.+?)\s+(?:لمشروع|في مشروع)\s+(.+)/u
     );
 
     if (addTaskMatch) {
       const taskTitle = addTaskMatch[1].trim();
-      const projectName = addTaskMatch[2].trim();
+      const extracted = extractTaskFields(addTaskMatch[2]);
+      const projectName = extracted.projectName;
+      const fields = extracted.fields;
 
-      const projects: Project[] = readLocalData(
-        "mohamed-os-projects"
-      );
+      const projects: Project[] = readLocalData("mohamed-os-projects");
+      const team: TeamMember[] = readLocalData("mohamed-os-team");
 
       const project = projects.find(
         (item) =>
-          item.name.trim().toLowerCase() ===
-          projectName.toLowerCase()
+          normalizeArabicText(item.name) ===
+          normalizeArabicText(projectName)
       );
 
       if (!project) {
         addAssistantMessage(
-          `لم أجد مشروعًا باسم "${projectName}" في النظام. تأكد من كتابة اسم المشروع كما هو مسجل.`
+          `لم أجد مشروعًا باسم "${projectName}". تأكد من كتابة اسم المشروع كما هو مسجل.`
         );
         return;
       }
@@ -568,19 +708,81 @@ export default function AssistantPage() {
         return;
       }
 
+      const priority = fields.priority
+        ? normalizePriority(fields.priority)
+        : "متوسطة";
+
+      if (!priority) {
+        addAssistantMessage(
+          `الأولوية "${fields.priority}" غير معروفة.\nاستخدم واحدة من: عاجلة، عالية، متوسطة، منخفضة.`
+        );
+        return;
+      }
+
+      const dueDate = fields.dueDate
+        ? normalizeDueDate(fields.dueDate)
+        : "";
+
+      if (dueDate === null) {
+        addAssistantMessage(
+          "تاريخ التسليم غير صحيح.\nاكتبه بصيغة YYYY-MM-DD مثل 2026-12-20 أو DD/MM/YYYY مثل 20/12/2026."
+        );
+        return;
+      }
+
+      let assignedTo: number | null = null;
+      let memberName = "بدون مسؤول";
+
+      if (fields.memberName) {
+        const normalizedMember = normalizeArabicText(fields.memberName);
+
+        const matchingMembers = team.filter(
+          (member) =>
+            normalizeArabicText(member.name || "") === normalizedMember ||
+            normalizeArabicText(member.role || "") === normalizedMember
+        );
+
+        if (matchingMembers.length === 0) {
+          const availableMembers = team
+            .map((member) => `${member.name} (${member.role})`)
+            .filter(Boolean);
+
+          addAssistantMessage(
+            `لم أجد عضوًا باسم "${fields.memberName}".\nالأعضاء المسجلون حاليًا: ${
+              availableMembers.length
+                ? availableMembers.join("، ")
+                : "لا يوجد أعضاء مسجلون"
+            }\nاستخدم اسم عضو مسجل أو مسمى وظيفيًا مطابقًا.`
+          );
+          return;
+        }
+
+        if (matchingMembers.length > 1) {
+          addAssistantMessage(
+            `وجدت أكثر من عضو مطابق لـ "${fields.memberName}". استخدم الاسم الكامل للعضو لتحديد المسؤول.`
+          );
+          return;
+        }
+
+        assignedTo = Number(matchingMembers[0].id);
+        memberName = matchingMembers[0].name;
+      }
+
       setPendingAction({
         title: taskTitle,
+        description: fields.description || "",
         projectId: Number(project.id),
         projectName: project.name,
+        priority,
+        dueDate,
+        assignedTo,
+        memberName,
       });
 
       return;
     }
 
-    // =========================================
     // 4. إرسال الأسئلة العادية إلى Gemini
-    // =========================================
-
     setLoading(true);
 
     try {
@@ -607,9 +809,7 @@ export default function AssistantPage() {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(
-          data.error || "حدث خطأ في الاتصال."
-        );
+        throw new Error(data.error || "حدث خطأ في الاتصال.");
       }
 
       if (!data.reply) {
@@ -720,18 +920,14 @@ export default function AssistantPage() {
               style={{
                 display: "flex",
                 justifyContent:
-                  message.role === "user"
-                    ? "flex-start"
-                    : "flex-end",
+                  message.role === "user" ? "flex-start" : "flex-end",
                 marginBottom: 14,
               }}
             >
               <div
                 style={{
                   background:
-                    message.role === "user"
-                      ? "#2563eb"
-                      : "#334155",
+                    message.role === "user" ? "#2563eb" : "#334155",
                   padding: 14,
                   borderRadius: 12,
                   maxWidth: "85%",
@@ -763,7 +959,11 @@ export default function AssistantPage() {
           >
             <h3>تأكيد إضافة مهمة</h3>
             <p>المهمة: {pendingAction.title}</p>
+            <p>الوصف: {pendingAction.description || "بدون وصف"}</p>
             <p>المشروع: {pendingAction.projectName}</p>
+            <p>الأولوية: {pendingAction.priority}</p>
+            <p>تاريخ التسليم: {pendingAction.dueDate || "غير محدد"}</p>
+            <p>المسؤول: {pendingAction.memberName}</p>
             <p>الحالة: قادم</p>
 
             <p style={{ color: "#94a3b8" }}>
@@ -803,13 +1003,9 @@ export default function AssistantPage() {
             <p>المشروع: {pendingEditAction.projectName}</p>
 
             {pendingEditAction.kind === "status" ? (
-              <p>
-                الحالة الجديدة: {pendingEditAction.newStatus}
-              </p>
+              <p>الحالة الجديدة: {pendingEditAction.newStatus}</p>
             ) : pendingEditAction.kind === "assign" ? (
-              <p>
-                العضو الجديد: {pendingEditAction.memberName}
-              </p>
+              <p>العضو الجديد: {pendingEditAction.memberName}</p>
             ) : (
               <p style={{ color: "#f87171" }}>
                 تحذير: سيتم حذف المهمة نهائيًا من قائمة المهام.
