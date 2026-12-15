@@ -1,7 +1,7 @@
 
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { addActivity } from "../../../lib/activity";
@@ -39,19 +39,30 @@ type Task = {
 
 const PRIORITIES = ["عاجلة", "عالية", "متوسطة", "منخفضة"];
 
+const inputStyle =
+  "w-full rounded-xl border border-slate-700 bg-[#0b1527] px-4 py-3 text-sm text-white outline-none transition placeholder:text-slate-500 focus:border-blue-500";
+
+const labelStyle = "mb-2 block text-sm font-bold text-slate-300";
+
 function priorityStyle(priority?: string) {
   switch (priority) {
     case "عاجلة":
-      return "bg-rose-100 text-rose-700";
+      return "bg-rose-500/15 text-rose-400";
     case "عالية":
-      return "bg-orange-100 text-orange-700";
+      return "bg-orange-500/15 text-orange-400";
     case "متوسطة":
-      return "bg-amber-100 text-amber-700";
+      return "bg-amber-500/15 text-amber-400";
     case "منخفضة":
-      return "bg-emerald-100 text-emerald-700";
+      return "bg-emerald-500/15 text-emerald-400";
     default:
-      return "bg-slate-100 text-slate-600";
+      return "bg-slate-700 text-slate-300";
   }
+}
+
+function statusStyle(status: string) {
+  if (status === "مكتمل") return "bg-emerald-500/15 text-emerald-400";
+  if (status === "قيد التنفيذ") return "bg-blue-500/15 text-blue-400";
+  return "bg-amber-500/15 text-amber-400";
 }
 
 function getTodayDate() {
@@ -59,7 +70,6 @@ function getTodayDate() {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const day = String(date.getDate()).padStart(2, "0");
-
   return `${year}-${month}-${day}`;
 }
 
@@ -80,7 +90,6 @@ function ProjectDetailsContent() {
 
   const [editingTask, setEditingTask] = useState<number | null>(null);
   const [editingTitle, setEditingTitle] = useState("");
-
   const [editingDescriptionTask, setEditingDescriptionTask] =
     useState<number | null>(null);
   const [editingDescription, setEditingDescription] = useState("");
@@ -159,9 +168,8 @@ function ProjectDetailsContent() {
     );
   }
 
-  function addTask(e: React.FormEvent<HTMLFormElement>) {
+  function addTask(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-
     if (!newTask.trim()) return;
 
     const taskId = Date.now();
@@ -196,7 +204,6 @@ function ProjectDetailsContent() {
 
   function changeTaskStatus(id: number, status: string) {
     const task = tasks.find((item) => item.id === id);
-
     if (!task || task.status === status) return;
 
     const oldStatus = task.status;
@@ -217,7 +224,6 @@ function ProjectDetailsContent() {
 
   function assignTask(id: number, assignedTo: number | null) {
     const task = tasks.find((item) => item.id === id);
-
     if (!task || task.assignedTo === assignedTo) return;
 
     const member = members.find((item) => item.id === assignedTo);
@@ -243,7 +249,6 @@ function ProjectDetailsContent() {
     description: string
   ) {
     const task = tasks.find((item) => item.id === id);
-
     if (!task) return;
 
     setTasks((current) =>
@@ -292,7 +297,6 @@ function ProjectDetailsContent() {
 
   function saveTaskDescription(id: number) {
     const task = tasks.find((item) => item.id === id);
-
     if (!task) return;
 
     const newDescription = editingDescription.trim();
@@ -325,7 +329,6 @@ function ProjectDetailsContent() {
 
   function deleteTask(id: number) {
     const task = tasks.find((item) => item.id === id);
-
     if (!task) return;
 
     if (!window.confirm("هل تريد حذف هذه المهمة؟")) return;
@@ -344,7 +347,10 @@ function ProjectDetailsContent() {
 
   if (!loaded) {
     return (
-      <main className="p-10 text-center" dir="rtl">
+      <main
+        dir="rtl"
+        className="min-h-screen bg-[#080f1e] p-10 text-center text-white"
+      >
         جاري تحميل المشروع...
       </main>
     );
@@ -354,12 +360,16 @@ function ProjectDetailsContent() {
     return (
       <main
         dir="rtl"
-        className="min-h-screen bg-slate-50 p-8 text-center"
+        className="flex min-h-screen flex-col items-center justify-center bg-[#080f1e] p-8 text-center text-white"
       >
+        <div className="mb-5 text-5xl">📁</div>
         <h1 className="text-2xl font-black">المشروع غير موجود</h1>
+        <p className="mt-2 text-sm text-slate-400">
+          ربما تم حذف المشروع أو أن الرابط غير صحيح.
+        </p>
         <Link
           href="/projects"
-          className="mt-5 inline-block text-blue-700"
+          className="mt-6 rounded-xl bg-blue-600 px-6 py-3 font-bold text-white"
         >
           العودة إلى المشاريع
         </Link>
@@ -370,86 +380,137 @@ function ProjectDetailsContent() {
   return (
     <main
       dir="rtl"
-      className="min-h-screen bg-slate-50 text-slate-800"
+      className="min-h-screen bg-[#080f1e] text-white"
     >
-      <header className="border-b border-slate-200 bg-white px-5 py-5 md:px-8">
-        <Link
-          href="/projects"
-          className="text-sm font-bold text-slate-500"
-        >
-          ← العودة إلى المشاريع
-        </Link>
+      {/* رأس الصفحة */}
+      <header className="border-b border-slate-700/60 bg-[#101b30] px-5 py-6 md:px-8">
+        <div className="mx-auto max-w-[1400px]">
+          <Link
+            href="/projects"
+            className="inline-flex items-center gap-2 text-sm font-bold text-blue-400 transition hover:text-blue-300"
+          >
+            ← العودة إلى المشاريع
+          </Link>
 
-        <h1 className="mt-3 text-2xl font-black">
-          {project.name}
-        </h1>
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <div className="mb-3 flex flex-wrap items-center gap-2">
+                <span className="rounded-full bg-blue-500/15 px-3 py-1 text-xs font-bold text-blue-400">
+                  {project.category}
+                </span>
+                <span
+                  className={`rounded-full px-3 py-1 text-xs font-bold ${statusStyle(project.status)}`}
+                >
+                  {project.status}
+                </span>
+              </div>
 
-        <p className="mt-1 text-sm text-slate-500">
-          تفاصيل المشروع وإدارة مهامه · Mohamed OS 1.3
-        </p>
+              <h1 className="text-3xl font-black md:text-4xl">
+                {project.name}
+              </h1>
+
+              <p className="mt-2 text-sm text-slate-400">
+                تفاصيل المشروع وإدارة مهامه · Mohamed OS
+              </p>
+            </div>
+
+            <div className="flex h-16 w-16 items-center justify-center rounded-2xl border border-blue-400/20 bg-blue-500/10 text-3xl">
+              🚀
+            </div>
+          </div>
+        </div>
       </header>
 
-      <div className="mx-auto max-w-5xl space-y-6 p-5 md:p-8">
-        <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className="mx-auto max-w-[1400px] space-y-7 p-5 md:p-8">
+        {/* إحصائيات المشروع */}
+        <section className="grid grid-cols-2 gap-4 lg:grid-cols-4">
           {[
-            { label: "إجمالي المهام", value: projectTasks.length },
-            { label: "مكتملة", value: completed },
-            { label: "قيد التنفيذ", value: active },
-            { label: "قادمة", value: upcoming },
+            {
+              label: "إجمالي المهام",
+              value: projectTasks.length,
+              icon: "📋",
+              color: "text-blue-400",
+            },
+            {
+              label: "المهام المكتملة",
+              value: completed,
+              icon: "✅",
+              color: "text-emerald-400",
+            },
+            {
+              label: "قيد التنفيذ",
+              value: active,
+              icon: "⚙️",
+              color: "text-sky-400",
+            },
+            {
+              label: "المهام القادمة",
+              value: upcoming,
+              icon: "📌",
+              color: "text-amber-400",
+            },
           ].map((item) => (
             <div
               key={item.label}
-              className="rounded-2xl border border-slate-200 bg-white p-4"
+              className="rounded-2xl border border-slate-700/60 bg-gradient-to-br from-[#17243a] to-[#111c30] p-5 shadow-lg"
             >
-              <p className="text-xs text-slate-500">
-                {item.label}
-              </p>
-              <p className="mt-2 text-3xl font-black">
-                {item.value}
+              <div className="flex items-center justify-between">
+                <p className="text-sm font-bold text-slate-300">
+                  {item.label}
+                </p>
+                <span className="text-2xl">{item.icon}</span>
+              </div>
+              <p className={`mt-4 text-3xl font-black ${item.color}`}>
+                {String(item.value).padStart(2, "0")}
               </p>
             </div>
           ))}
         </section>
 
-        <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
-          <h2 className="text-xl font-extrabold">
-            بيانات المشروع
-          </h2>
-
-          <label className="block text-sm font-bold">
-            اسم المشروع
-          </label>
-          <input
-            value={project.name}
-            onChange={(e) =>
-              updateProject({ name: e.target.value })
-            }
-            className="w-full rounded-xl border border-slate-200 px-4 py-3"
-          />
-
-          <label className="block text-sm font-bold">
-            وصف المشروع
-          </label>
-          <textarea
-            value={project.description}
-            onChange={(e) =>
-              updateProject({ description: e.target.value })
-            }
-            rows={3}
-            className="w-full rounded-xl border border-slate-200 px-4 py-3"
-          />
-
-          <div className="grid gap-3 sm:grid-cols-2">
+        {/* بيانات المشروع */}
+        <section className="rounded-3xl border border-slate-700/60 bg-[#111d31] p-6 shadow-xl md:p-7">
+          <div className="mb-6 flex items-center gap-3">
+            <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-blue-500/15 text-2xl">
+              ⚙️
+            </div>
             <div>
-              <label className="mb-2 block text-sm font-bold">
-                التصنيف
-              </label>
+              <h2 className="text-xl font-black">بيانات المشروع</h2>
+              <p className="mt-1 text-xs text-slate-400">
+                يمكنك تعديل معلومات المشروع مباشرة.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid gap-5 md:grid-cols-2">
+            <div className="md:col-span-2">
+              <label className={labelStyle}>اسم المشروع</label>
+              <input
+                value={project.name}
+                onChange={(e) => updateProject({ name: e.target.value })}
+                className={inputStyle}
+              />
+            </div>
+
+            <div className="md:col-span-2">
+              <label className={labelStyle}>وصف المشروع</label>
+              <textarea
+                value={project.description}
+                onChange={(e) =>
+                  updateProject({ description: e.target.value })
+                }
+                rows={3}
+                className={inputStyle}
+              />
+            </div>
+
+            <div>
+              <label className={labelStyle}>التصنيف</label>
               <select
                 value={project.category}
                 onChange={(e) =>
                   updateProject({ category: e.target.value })
                 }
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-3"
+                className={inputStyle}
               >
                 <option>تطوير الألعاب</option>
                 <option>نظام شخصي</option>
@@ -461,15 +522,13 @@ function ProjectDetailsContent() {
             </div>
 
             <div>
-              <label className="mb-2 block text-sm font-bold">
-                أولوية المشروع
-              </label>
+              <label className={labelStyle}>أولوية المشروع</label>
               <select
                 value={project.priority}
                 onChange={(e) =>
                   updateProject({ priority: e.target.value })
                 }
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-3"
+                className={inputStyle}
               >
                 <option>عالية</option>
                 <option>متوسطة</option>
@@ -478,118 +537,118 @@ function ProjectDetailsContent() {
             </div>
 
             <div>
-              <label className="mb-2 block text-sm font-bold">
-                حالة المشروع
-              </label>
+              <label className={labelStyle}>حالة المشروع</label>
               <select
                 value={project.status}
                 onChange={(e) =>
                   updateProject({ status: e.target.value })
                 }
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-3"
+                className={inputStyle}
               >
                 <option>قيد التنفيذ</option>
                 <option>متوقف</option>
                 <option>مكتمل</option>
               </select>
             </div>
+
+            <div>
+              <label className={labelStyle}>نسبة الإنجاز</label>
+              <div className="flex items-center gap-3">
+                <input
+                  type="range"
+                  min="0"
+                  max="100"
+                  value={project.progress}
+                  onChange={(e) =>
+                    updateProject({ progress: Number(e.target.value) })
+                  }
+                  className="w-full accent-blue-500"
+                />
+                <span className="min-w-14 rounded-lg bg-blue-500/15 px-3 py-2 text-center text-sm font-black text-blue-400">
+                  {project.progress}%
+                </span>
+              </div>
+            </div>
           </div>
 
-          <div>
-            <div className="mb-2 flex justify-between text-sm font-bold">
-              <label>نسبة الإنجاز</label>
-              <span>{project.progress}%</span>
-            </div>
-
-            <input
-              type="range"
-              min="0"
-              max="100"
-              value={project.progress}
-              onChange={(e) =>
-                updateProject({
-                  progress: Number(e.target.value),
-                })
-              }
-              className="w-full accent-blue-700"
+          <div className="mt-5 h-3 overflow-hidden rounded-full bg-slate-800">
+            <div
+              className="h-full rounded-full bg-gradient-to-l from-blue-500 to-cyan-400 transition-all"
+              style={{
+                width: `${Math.min(100, Math.max(0, project.progress))}%`,
+              }}
             />
-
-            <div className="h-2 overflow-hidden rounded-full bg-slate-100">
-              <div
-                className="h-full rounded-full bg-emerald-500"
-                style={{ width: `${project.progress}%` }}
-              />
-            </div>
           </div>
         </section>
 
-        <section className="rounded-2xl border border-slate-200 bg-white p-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="text-xl font-extrabold">
-                مهام المشروع
-              </h2>
-              <p className="mt-1 text-sm text-slate-500">
-                أضف المهمة ووصفها وحدد مسؤولها وأولويتها وموعد تسليمها.
-              </p>
+        {/* إضافة مهمة */}
+        <section className="rounded-3xl border border-slate-700/60 bg-[#111d31] p-6 shadow-xl md:p-7">
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-500/15 text-2xl">
+                ➕
+              </div>
+              <div>
+                <h2 className="text-xl font-black">إضافة مهمة للمشروع</h2>
+                <p className="mt-1 text-xs text-slate-400">
+                  حدد تفاصيل المهمة والمسؤول عنها.
+                </p>
+              </div>
             </div>
 
             <Link
               href="/team"
-              className="text-sm font-bold text-blue-700"
+              className="text-sm font-bold text-blue-400 hover:text-blue-300"
             >
               إدارة الفريق ←
             </Link>
           </div>
 
-          <form
-            onSubmit={addTask}
-            className="mt-5 grid gap-3 sm:grid-cols-2"
-          >
-            <input
-              value={newTask}
-              onChange={(e) => setNewTask(e.target.value)}
-              placeholder="اسم المهمة الجديدة..."
-              required
-              className="rounded-xl border border-slate-200 px-4 py-3"
-            />
-
-            <select
-              value={newAssignee}
-              onChange={(e) => setNewAssignee(e.target.value)}
-              className="rounded-xl border border-slate-200 bg-white px-3 py-3"
-            >
-              <option value="">بدون مسؤول</option>
-              {members.map((member) => (
-                <option key={member.id} value={member.id}>
-                  {member.name} - {member.role}
-                </option>
-              ))}
-            </select>
-
-            <div className="sm:col-span-2">
-              <label className="mb-2 block text-xs font-bold text-slate-500">
-                وصف المهمة
-              </label>
-              <textarea
-                value={newTaskDescription}
-                onChange={(e) =>
-                  setNewTaskDescription(e.target.value)
-                }
-                rows={3}
-                placeholder="اكتب تفاصيل المهمة والمطلوب تنفيذه..."
-                className="w-full rounded-xl border border-slate-200 px-4 py-3"
+          <form onSubmit={addTask} className="grid gap-4 md:grid-cols-2">
+            <div>
+              <label className={labelStyle}>اسم المهمة</label>
+              <input
+                value={newTask}
+                onChange={(e) => setNewTask(e.target.value)}
+                placeholder="اكتب اسم المهمة الجديدة..."
+                required
+                className={inputStyle}
               />
             </div>
 
             <div>
-              <label className="mb-2 block text-xs font-bold text-slate-500">
-                أولوية المهمة
-              </label>
+              <label className={labelStyle}>المسؤول عن المهمة</label>
+              <select
+                value={newAssignee}
+                onChange={(e) => setNewAssignee(e.target.value)}
+                className={inputStyle}
+              >
+                <option value="">بدون مسؤول</option>
+                {members.map((member) => (
+                  <option key={member.id} value={member.id}>
+                    {member.name} - {member.role}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="md:col-span-2">
+              <label className={labelStyle}>وصف المهمة</label>
+              <textarea
+                value={newTaskDescription}
+                onChange={(e) => setNewTaskDescription(e.target.value)}
+                rows={3}
+                placeholder="اكتب تفاصيل المهمة والمطلوب تنفيذه..."
+                className={inputStyle}
+              />
+            </div>
+
+            <div>
+              <label className={labelStyle}>أولوية المهمة</label>
               <select
                 value={newPriority}
                 onChange={(e) => setNewPriority(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-3"
+                className={inputStyle}
               >
                 {PRIORITIES.map((priority) => (
                   <option key={priority}>{priority}</option>
@@ -598,34 +657,57 @@ function ProjectDetailsContent() {
             </div>
 
             <div>
-              <label className="mb-2 block text-xs font-bold text-slate-500">
-                تاريخ التسليم
-              </label>
+              <label className={labelStyle}>تاريخ التسليم</label>
               <input
                 type="date"
                 value={newDueDate}
                 min={today}
                 onChange={(e) => setNewDueDate(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-3"
+                className={inputStyle}
               />
             </div>
 
-            <button className="rounded-xl bg-blue-700 px-6 py-3 font-bold text-white sm:col-span-2">
-              + إضافة المهمة
+            <button
+              type="submit"
+              className="rounded-xl bg-blue-600 px-6 py-4 font-black text-white shadow-lg shadow-blue-950/30 transition hover:bg-blue-500 md:col-span-2"
+            >
+              + إضافة المهمة إلى المشروع
             </button>
           </form>
 
           {members.length === 0 && (
-            <p className="mt-3 text-sm text-amber-700">
-              لا يوجد أعضاء مسجلون. أضف أعضاء من صفحة فريق الذكاء الاصطناعي أولًا.
+            <p className="mt-4 rounded-xl bg-amber-500/10 p-3 text-sm text-amber-400">
+              لا يوجد أعضاء مسجلون. يمكنك إضافة أعضاء من صفحة فريق الذكاء الاصطناعي أولًا.
             </p>
           )}
+        </section>
 
-          <div className="mt-5 space-y-3">
-            {projectTasks.length === 0 && (
-              <p className="py-8 text-center text-sm text-slate-400">
-                لا توجد مهام حتى الآن.
+        {/* قائمة المهام */}
+        <section className="rounded-3xl border border-slate-700/60 bg-[#111d31] p-6 shadow-xl md:p-7">
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-xl font-black">مهام المشروع</h2>
+              <p className="mt-2 text-sm text-slate-400">
+                إدارة المهام وتحديث حالتها ومتابعة المسؤولين ومواعيد التسليم.
               </p>
+            </div>
+
+            <span className="rounded-xl bg-blue-500/15 px-4 py-2 text-sm font-bold text-blue-400">
+              {projectTasks.length} مهمة
+            </span>
+          </div>
+
+          <div className="space-y-5">
+            {projectTasks.length === 0 && (
+              <div className="rounded-2xl border border-dashed border-slate-700 py-12 text-center">
+                <div className="text-4xl">📋</div>
+                <p className="mt-3 font-bold text-slate-300">
+                  لا توجد مهام لهذا المشروع حتى الآن
+                </p>
+                <p className="mt-2 text-sm text-slate-500">
+                  أضف أول مهمة من النموذج الموجود بالأعلى.
+                </p>
+              </div>
             )}
 
             {projectTasks.map((task) => {
@@ -641,27 +723,26 @@ function ProjectDetailsContent() {
               return (
                 <article
                   key={task.id}
-                  className="rounded-xl bg-slate-50 p-4"
+                  className="rounded-2xl border border-slate-700/60 bg-[#0b1527] p-5 transition hover:border-slate-600"
                 >
+                  {/* عنوان المهمة وحالتها */}
                   <div className="flex flex-wrap items-center gap-3">
                     {editingTask === task.id ? (
                       <input
                         value={editingTitle}
-                        onChange={(e) =>
-                          setEditingTitle(e.target.value)
-                        }
-                        className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2"
+                        onChange={(e) => setEditingTitle(e.target.value)}
+                        className={`${inputStyle} min-w-0 flex-1`}
                       />
                     ) : (
-                      <span
-                        className={`min-w-0 flex-1 font-bold ${
+                      <h3
+                        className={`min-w-0 flex-1 text-base font-black ${
                           task.status === "مكتمل"
-                            ? "text-slate-400 line-through"
-                            : ""
+                            ? "text-slate-500 line-through"
+                            : "text-white"
                         }`}
                       >
                         {task.title}
-                      </span>
+                      </h3>
                     )}
 
                     <select
@@ -669,7 +750,7 @@ function ProjectDetailsContent() {
                       onChange={(e) =>
                         changeTaskStatus(task.id, e.target.value)
                       }
-                      className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
+                      className={`rounded-xl border-0 px-4 py-2 text-xs font-bold outline-none ${statusStyle(task.status)}`}
                     >
                       <option>قادم</option>
                       <option>قيد التنفيذ</option>
@@ -677,14 +758,15 @@ function ProjectDetailsContent() {
                     </select>
                   </div>
 
-                  <div className="mt-3 rounded-lg border border-slate-200 bg-white p-3">
-                    <div className="mb-2 flex items-center justify-between gap-2">
-                      <label className="text-xs font-bold text-slate-500">
+                  {/* وصف المهمة */}
+                  <div className="mt-4 rounded-xl border border-slate-700/50 bg-[#111d31] p-4">
+                    <div className="mb-3 flex items-center justify-between gap-2">
+                      <label className="text-xs font-bold text-slate-400">
                         وصف المهمة
                       </label>
 
                       {editingDescriptionTask === task.id ? (
-                        <span className="text-xs text-blue-600">
+                        <span className="text-xs text-blue-400">
                           وضع التعديل
                         </span>
                       ) : (
@@ -694,7 +776,7 @@ function ProjectDetailsContent() {
                             setEditingDescriptionTask(task.id);
                             setEditingDescription(task.description ?? "");
                           }}
-                          className="text-xs font-bold text-blue-700"
+                          className="text-xs font-bold text-blue-400 hover:text-blue-300"
                         >
                           تعديل الوصف
                         </button>
@@ -710,14 +792,14 @@ function ProjectDetailsContent() {
                           }
                           rows={3}
                           placeholder="اكتب وصف المهمة..."
-                          className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                          className={inputStyle}
                         />
 
-                        <div className="mt-2 flex flex-wrap gap-2">
+                        <div className="mt-3 flex flex-wrap gap-2">
                           <button
                             type="button"
                             onClick={() => saveTaskDescription(task.id)}
-                            className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white"
+                            className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-500"
                           >
                             حفظ الوصف
                           </button>
@@ -728,25 +810,24 @@ function ProjectDetailsContent() {
                               setEditingDescriptionTask(null);
                               setEditingDescription("");
                             }}
-                            className="rounded-lg bg-slate-200 px-3 py-2 text-xs font-bold"
+                            className="rounded-lg bg-slate-700 px-4 py-2 text-xs font-bold text-white"
                           >
                             إلغاء
                           </button>
                         </div>
                       </>
                     ) : (
-                      <p className="whitespace-pre-wrap text-sm leading-7 text-slate-700">
+                      <p className="whitespace-pre-wrap text-sm leading-7 text-slate-300">
                         {task.description?.trim() ||
                           "لا يوجد وصف لهذه المهمة حتى الآن."}
                       </p>
                     )}
                   </div>
 
-                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  {/* الأولوية وموعد التسليم */}
+                  <div className="mt-4 grid gap-4 sm:grid-cols-2">
                     <div>
-                      <label className="mb-2 block text-xs font-bold text-slate-500">
-                        أولوية المهمة
-                      </label>
+                      <label className={labelStyle}>أولوية المهمة</label>
                       <select
                         value={task.priority ?? "متوسطة"}
                         onChange={(e) =>
@@ -756,7 +837,7 @@ function ProjectDetailsContent() {
                             `الأولوية إلى ${e.target.value}`
                           )
                         }
-                        className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
+                        className={inputStyle}
                       >
                         {PRIORITIES.map((priority) => (
                           <option key={priority}>{priority}</option>
@@ -764,18 +845,14 @@ function ProjectDetailsContent() {
                       </select>
 
                       <span
-                        className={`mt-2 inline-block rounded-full px-3 py-1 text-xs font-bold ${priorityStyle(
-                          task.priority
-                        )}`}
+                        className={`mt-2 inline-block rounded-full px-3 py-1 text-xs font-bold ${priorityStyle(task.priority)}`}
                       >
                         {task.priority ?? "متوسطة"}
                       </span>
                     </div>
 
                     <div>
-                      <label className="mb-2 block text-xs font-bold text-slate-500">
-                        تاريخ التسليم
-                      </label>
+                      <label className={labelStyle}>تاريخ التسليم</label>
                       <input
                         type="date"
                         value={task.dueDate ?? ""}
@@ -788,33 +865,30 @@ function ProjectDetailsContent() {
                               : "حذف موعد التسليم"
                           )
                         }
-                        className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
+                        className={inputStyle}
                       />
 
-                      {task.dueDate && (
+                      {task.dueDate ? (
                         <p
                           className={`mt-2 text-xs font-bold ${
-                            isOverdue
-                              ? "text-rose-600"
-                              : "text-slate-500"
+                            isOverdue ? "text-rose-400" : "text-slate-400"
                           }`}
                         >
                           {isOverdue
                             ? "⚠️ تأخرت المهمة عن موعد التسليم"
                             : `موعد التسليم: ${task.dueDate}`}
                         </p>
-                      )}
-
-                      {!task.dueDate && (
-                        <p className="mt-2 text-xs text-slate-400">
+                      ) : (
+                        <p className="mt-2 text-xs text-slate-500">
                           لم يتم تحديد موعد تسليم.
                         </p>
                       )}
                     </div>
                   </div>
 
-                  <div className="mt-3">
-                    <label className="mb-2 block text-xs font-bold text-slate-500">
+                  {/* المسؤول */}
+                  <div className="mt-4">
+                    <label className={labelStyle}>
                       العضو المسؤول
                     </label>
 
@@ -823,12 +897,10 @@ function ProjectDetailsContent() {
                       onChange={(e) =>
                         assignTask(
                           task.id,
-                          e.target.value
-                            ? Number(e.target.value)
-                            : null
+                          e.target.value ? Number(e.target.value) : null
                         )
                       }
-                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
+                      className={inputStyle}
                     >
                       <option value="">بدون مسؤول</option>
                       {members.map((member) => (
@@ -838,19 +910,22 @@ function ProjectDetailsContent() {
                       ))}
                     </select>
 
-                    <p className="mt-2 text-xs text-slate-500">
+                    <p className="mt-2 text-xs text-slate-400">
                       المسؤول الحالي:{" "}
-                      {assignedMember?.name ?? "لم يتم الإسناد"}
+                      <span className="font-bold text-blue-400">
+                        {assignedMember?.name ?? "لم يتم الإسناد"}
+                      </span>
                     </p>
                   </div>
 
-                  <div className="mt-3 flex flex-wrap gap-2">
+                  {/* أزرار المهمة */}
+                  <div className="mt-5 flex flex-wrap gap-2 border-t border-slate-700/50 pt-4">
                     {editingTask === task.id ? (
                       <>
                         <button
                           type="button"
                           onClick={() => saveTaskTitle(task.id)}
-                          className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white"
+                          className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-500"
                         >
                           حفظ الاسم
                         </button>
@@ -861,7 +936,7 @@ function ProjectDetailsContent() {
                             setEditingTask(null);
                             setEditingTitle("");
                           }}
-                          className="rounded-lg bg-slate-200 px-3 py-2 text-xs font-bold"
+                          className="rounded-lg bg-slate-700 px-4 py-2 text-xs font-bold text-white"
                         >
                           إلغاء
                         </button>
@@ -873,18 +948,18 @@ function ProjectDetailsContent() {
                           setEditingTask(task.id);
                           setEditingTitle(task.title);
                         }}
-                        className="rounded-lg bg-blue-50 px-3 py-2 text-xs font-bold text-blue-700"
+                        className="rounded-lg bg-blue-500/10 px-4 py-2 text-xs font-bold text-blue-400 hover:bg-blue-500/20"
                       >
-                        تعديل الاسم
+                        ✏️ تعديل الاسم
                       </button>
                     )}
 
                     <button
                       type="button"
                       onClick={() => deleteTask(task.id)}
-                      className="rounded-lg bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700"
+                      className="rounded-lg bg-rose-500/10 px-4 py-2 text-xs font-bold text-rose-400 hover:bg-rose-500/20"
                     >
-                      حذف المهمة
+                      🗑 حذف المهمة
                     </button>
                   </div>
                 </article>
@@ -893,8 +968,8 @@ function ProjectDetailsContent() {
           </div>
         </section>
 
-        <footer className="pb-4 text-center text-xs text-slate-400">
-          Mohamed OS · وصف المهام وإدارة الأولويات ومواعيد التسليم · الإصدار 1.3
+        <footer className="pb-5 text-center text-xs text-slate-500">
+          Mohamed OS · إدارة المشاريع والمهام · الإصدار 0.5
         </footer>
       </div>
     </main>
@@ -907,7 +982,7 @@ export default function ProjectDetailsPage() {
       fallback={
         <main
           dir="rtl"
-          className="min-h-screen bg-slate-50 p-10 text-center"
+          className="min-h-screen bg-[#080f1e] p-10 text-center text-white"
         >
           جاري تحميل المشروع...
         </main>

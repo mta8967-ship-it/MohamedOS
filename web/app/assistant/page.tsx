@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useEffect, useState } from "react";
@@ -161,7 +160,7 @@ function normalizeArabicText(value: string): string {
     .toLowerCase();
 }
 
-// تم إصلاح أنواع البيانات هنا لمنع خطأ TypeScript الخاص بـ fact
+// ترحيل شكل الذاكرة القديم إلى الشكل الجديد
 function migrateMemory(raw: any): Memory {
   const userName =
     typeof raw?.userName === "string" ? raw.userName : "";
@@ -602,9 +601,7 @@ export default function AssistantPage() {
     }
 
     return { member: matchingMembers[0], error: null };
-  }
-
-  function confirmAddTask() {
+  }  function confirmAddTask() {
     if (!pendingAction) return;
 
     const projects: Project[] = readLocalData(PROJECTS_KEY);
@@ -982,9 +979,7 @@ export default function AssistantPage() {
     addAssistantMessage(
       `مهام مشروع ${project.name} (${projectTasks.length}):\n\n${lines.join("\n\n")}`
     );
-  }
-
-  function prepareAssistantAction(action: AssistantAction): boolean {
+  }  function prepareAssistantAction(action: AssistantAction): boolean {
     if (!action || typeof action !== "object") return false;
 
     if (action.type === "list_tasks") {
@@ -1284,39 +1279,152 @@ export default function AssistantPage() {
       nextMemory.userName = nameMatch[1];
     }
 
-    const factMatch = text.match(
-      /^(?:افتكر|احفظ|سجل في ذاكرتك)\s*(?:أن|إن)?\s*(.+)$/u
+    const memorySaveMatch = text.match(
+      /^(?:افتكر|احفظ|سجل في ذاكرتك)(?:\s+(?:في|ضمن)\s+(العمل|الدراسة|المشروعات|الأهداف|التفضيلات|معلومات عامة))?\s*(?:أن|إن)?\s*(.+)$/u
     );
 
-    if (factMatch) {
-      const fact = factMatch[1].trim();
-
-      if (
-        fact &&
-        !nextMemory.facts.some(
-          (item) =>
-            normalizeArabicText(item.content) ===
-            normalizeArabicText(fact)
-        )
-      ) {
-        nextMemory.facts.push({
-          id: `manual-${Date.now()}`,
-          category: "معلومات عامة",
-          subject: `معلومة يدوية ${Date.now()}`,
-          content: fact,
-          updatedAt: new Date().toISOString(),
-        });
-      }
-    }
-
-    if (nameMatch || factMatch) {
+    if (nameMatch) {
       saveMemory(nextMemory);
     }
 
     setMessages(updatedMessages);
     setInput("");
 
-    const normalizedText = normalizeArabicText(text);
+    // حفظ معلومة صريحة في التصنيف والعنوان المحددين
+    if (memorySaveMatch) {
+      const category = memorySaveMatch[1] || "معلومات عامة";
+      const rawFact = memorySaveMatch[2].trim();
+      const separatorIndex = rawFact.search(/[:：]/);
+      const subject =
+        separatorIndex >= 0
+          ? rawFact.slice(0, separatorIndex).trim()
+          : `معلومة ${Date.now()}`;
+      const content =
+        separatorIndex >= 0
+          ? rawFact.slice(separatorIndex + 1).trim()
+          : rawFact;
+
+      if (!subject || !content || subject.length > 80 || content.length > 300) {
+        addAssistantMessage(
+          "لم أحفظ المعلومة. تأكد من كتابة عنوان ومحتوى واضحين (العنوان 80 حرفًا والمحتوى 300 حرف كحد أقصى)."
+        );
+        return;
+      }
+
+      const existingIndex = nextMemory.facts.findIndex(
+        (fact) =>
+          fact.category === category &&
+          normalizeArabicText(fact.subject) === normalizeArabicText(subject)
+      );
+
+      const updatedFact: MemoryFact = {
+        id:
+          existingIndex >= 0
+            ? nextMemory.facts[existingIndex].id
+            : `manual-${Date.now()}`,
+        category,
+        subject,
+        content,
+        updatedAt: new Date().toISOString(),
+      };
+
+      if (existingIndex >= 0) {
+        nextMemory.facts[existingIndex] = updatedFact;
+      } else {
+        nextMemory.facts.push(updatedFact);
+      }
+
+      nextMemory.facts = nextMemory.facts.slice(-200);
+      saveMemory(nextMemory);
+      addAssistantMessage(
+        existingIndex >= 0
+          ? `تم تحديث معلومة "${subject}" في الذاكرة.`
+          : `تم حفظ معلومة "${subject}" ضمن تصنيف ${category}.`
+      );
+      return;
+    }
+
+    // تحديث معلومة موجودة بالعنوان
+    const memoryUpdateMatch = text.match(
+      /^(?:حدّث|حدث|عدّل|عدل)\s+(?:معلومة\s+)?(?:(?:في|ضمن)\s+(العمل|الدراسة|المشروعات|الأهداف|التفضيلات|معلومات عامة)\s+)?(.+?)\s+(?:إلى|الى)\s+(.+)$/u
+    );
+
+    if (memoryUpdateMatch) {
+      const category = memoryUpdateMatch[1];
+      const subject = memoryUpdateMatch[2].trim();
+      const content = memoryUpdateMatch[3].trim();
+      const matches = memory.facts
+        .map((fact, index) => ({ fact, index }))
+        .filter(
+          ({ fact }) =>
+            normalizeArabicText(fact.subject) === normalizeArabicText(subject) &&
+            (!category || fact.category === category)
+        );
+
+      if (matches.length === 0) {
+        addAssistantMessage(`لم أجد معلومة محفوظة بعنوان "${subject}".`);
+        return;
+      }
+      if (matches.length > 1) {
+        addAssistantMessage(
+          `وجدت أكثر من معلومة بعنوان "${subject}". حدّد تصنيفها، مثل: حدّث في العمل ${subject} إلى ...`
+        );
+        return;
+      }
+      if (!content || content.length > 300) {
+        addAssistantMessage("المحتوى الجديد فارغ أو أطول من 300 حرف.");
+        return;
+      }
+
+      const next = { ...memory, facts: [...memory.facts] };
+      const index = matches[0].index;
+      next.facts[index] = {
+        ...next.facts[index],
+        content,
+        updatedAt: new Date().toISOString(),
+      };
+      saveMemory(next);
+      addAssistantMessage(`تم تحديث المعلومة "${subject}" بنجاح.`);
+      return;
+    }
+
+    // حذف معلومة محددة بعد تأكيد المستخدم
+    const memoryDeleteMatch = text.match(
+      /^(?:احذف|امسح)\s+معلومة\s+(?:(?:في|من)\s+(العمل|الدراسة|المشروعات|الأهداف|التفضيلات|معلومات عامة)\s+)?(.+?)\s*[.!؟?]*$/u
+    );
+
+    if (memoryDeleteMatch) {
+      const category = memoryDeleteMatch[1];
+      const subject = memoryDeleteMatch[2].trim();
+      const matches = memory.facts.filter(
+        (fact) =>
+          normalizeArabicText(fact.subject) === normalizeArabicText(subject) &&
+          (!category || fact.category === category)
+      );
+
+      if (matches.length === 0) {
+        addAssistantMessage(`لم أجد معلومة محفوظة بعنوان "${subject}".`);
+        return;
+      }
+      if (matches.length > 1) {
+        addAssistantMessage(
+          `وجدت أكثر من معلومة بعنوان "${subject}". حدّد التصنيف حتى لا نحذف معلومة بالخطأ.`
+        );
+        return;
+      }
+
+      if (!window.confirm(`هل تريد حذف المعلومة "${matches[0].subject}" من الذاكرة؟`)) {
+        addAssistantMessage("تم إلغاء الحذف. لم تتغير الذاكرة.");
+        return;
+      }
+
+      saveMemory({
+        ...memory,
+        facts: memory.facts.filter((fact) => fact.id !== matches[0].id),
+      });
+      addAssistantMessage(`تم حذف المعلومة "${subject}" من الذاكرة.`);
+      return;
+    }    const normalizedText = normalizeArabicText(text);
 
     const projectTasksMatch = text.match(
       /(?:اعرض|اظهر|وريني|هات)\s+(?:لي\s+)?(?:كل\s+)?(?:مهام|المهام)\s+(?:مشروع|المشروع)\s+(.+?)\s*[.!؟?]*$/u
@@ -1776,9 +1884,7 @@ export default function AssistantPage() {
     } finally {
       setLoading(false);
     }
-  }
-
-  function getPendingEditDescription(): string {
+  }  function getPendingEditDescription(): string {
     if (!pendingEditAction) return "";
 
     switch (pendingEditAction.kind) {
@@ -1847,6 +1953,14 @@ export default function AssistantPage() {
           <h3>الذاكرة الدائمة</h3>
           <p>الاسم: {memory.userName || "غير محفوظ"}</p>
           <p>المعلومات المحفوظة: {memory.facts.length}</p>
+
+          <p style={{ color: "#94a3b8", fontSize: 13, lineHeight: 1.8 }}>
+            للحفظ: احفظ في العمل الوظيفة: أعمل مهندس جودة
+            <br />
+            للتحديث: حدّث معلومة الوظيفة إلى أعمل مهندس جودة أول
+            <br />
+            للحذف: احذف معلومة الوظيفة
+          </p>
 
           {memory.facts.map((fact, index) => (
             <div

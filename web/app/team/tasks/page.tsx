@@ -89,6 +89,18 @@ export default function TeamTasksPage() {
   const [editingDescription, setEditingDescription] = useState<number | null>(null);
   const [descriptionDraft, setDescriptionDraft] = useState("");
 
+  const [showAddForm, setShowAddForm] = useState(false);
+
+  const [newTask, setNewTask] = useState({
+    title: "",
+    description: "",
+    assignedTo: "",
+    projectId: "",
+    priority: "متوسطة",
+    dueDate: "",
+    status: "قادم",
+  });
+
   useEffect(() => {
     try {
       const savedMembers = localStorage.getItem("mohamed-os-team");
@@ -107,6 +119,7 @@ export default function TeamTasksPage() {
 
       if (savedTasks) {
         const parsed = JSON.parse(savedTasks);
+
         if (Array.isArray(parsed)) {
           setTasks(
             parsed.map((task) => ({
@@ -180,6 +193,53 @@ export default function TeamTasksPage() {
     setDescriptionDraft("");
   }
 
+  function createTask(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+
+    const title = newTask.title.trim();
+
+    if (!title) {
+      alert("اكتب عنوان المهمة أولاً");
+      return;
+    }
+
+    const task: Task = {
+      id: Date.now(),
+      title,
+      description: newTask.description.trim(),
+      status: newTask.status,
+      projectId: newTask.projectId
+        ? Number(newTask.projectId)
+        : null,
+      assignedTo: newTask.assignedTo
+        ? Number(newTask.assignedTo)
+        : null,
+      priority: newTask.priority,
+      dueDate: newTask.dueDate,
+    };
+
+    setTasks((current) => [task, ...current]);
+
+    addActivity(
+      "إنشاء مهمة جديدة",
+      `تم إنشاء المهمة: ${title}`,
+      "task",
+      task.id
+    );
+
+    setNewTask({
+      title: "",
+      description: "",
+      assignedTo: "",
+      projectId: "",
+      priority: "متوسطة",
+      dueDate: "",
+      status: "قادم",
+    });
+
+    setShowAddForm(false);
+  }
+
   if (!loaded) {
     return (
       <main dir="rtl" className="p-10 text-center">
@@ -189,6 +249,12 @@ export default function TeamTasksPage() {
   }
 
   const assignedTasks = tasks.filter((task) => task.assignedTo != null);
+
+  const visibleUnassignedTasks = tasks.filter(
+    (task) =>
+      task.assignedTo == null ||
+      !members.some((member) => member.id === task.assignedTo)
+  );
 
   const completed = assignedTasks.filter(
     (task) => task.status === "مكتمل"
@@ -206,7 +272,7 @@ export default function TeamTasksPage() {
     (task) => !members.some((member) => member.id === task.assignedTo)
   );
 
-  const overdueTasks = assignedTasks.filter(
+  const overdueTasks = tasks.filter(
     (task) =>
       Boolean(task.dueDate) &&
       task.dueDate! < getTodayDate() &&
@@ -232,7 +298,7 @@ export default function TeamTasksPage() {
       <div className="mx-auto max-w-6xl space-y-6 p-5 md:p-8">
         <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           {[
-            { label: "إجمالي التكليفات", value: assignedTasks.length },
+            { label: "إجمالي المهام", value: tasks.length },
             { label: "مكتملة", value: completed },
             { label: "قيد التنفيذ", value: inProgress },
             { label: "قادمة", value: pending },
@@ -250,7 +316,7 @@ export default function TeamTasksPage() {
         {overdueTasks.length > 0 && (
           <section className="rounded-xl border border-rose-200 bg-rose-50 p-4">
             <p className="font-bold text-rose-800">
-              ⚠️ يوجد {overdueTasks.length} تكليف متأخر عن موعد التسليم.
+              ⚠️ يوجد {overdueTasks.length} مهمة متأخرة عن موعد التسليم.
             </p>
             <p className="mt-1 text-sm text-rose-700">
               راجع المهام المتأخرة وتابعها مع الأعضاء المسؤولين.
@@ -277,27 +343,253 @@ export default function TeamTasksPage() {
                 تكليفات الأعضاء
               </h2>
               <p className="mt-1 text-sm text-slate-500">
-                تابع كل عضو والمهام المسندة إليه.
+                أنشئ المهام وتابع كل عضو والمهام المسندة إليه.
               </p>
             </div>
 
-            <select
-              value={filter}
-              onChange={(e) => setFilter(e.target.value)}
-              className="rounded-xl border bg-white px-3 py-2 text-sm"
-            >
-              <option>الكل</option>
-              <option>قادم</option>
-              <option>قيد التنفيذ</option>
-              <option>مكتمل</option>
-            </select>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => setShowAddForm(!showAddForm)}
+                className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-bold text-white hover:bg-blue-700"
+              >
+                {showAddForm ? "إلغاء" : "+ إنشاء مهمة"}
+              </button>
+
+              <select
+                value={filter}
+                onChange={(e) => setFilter(e.target.value)}
+                className="rounded-xl border bg-white px-3 py-2 text-sm"
+              >
+                <option>الكل</option>
+                <option>قادم</option>
+                <option>قيد التنفيذ</option>
+                <option>مكتمل</option>
+              </select>
+            </div>
           </div>
 
+          {showAddForm && (
+            <form
+              onSubmit={createTask}
+              className="mt-5 space-y-4 rounded-2xl border border-blue-200 bg-blue-50/50 p-5"
+            >
+              <h3 className="text-lg font-black">إنشاء مهمة جديدة</h3>
+
+              <div>
+                <label className="mb-2 block text-sm font-bold">
+                  عنوان المهمة *
+                </label>
+                <input
+                  required
+                  value={newTask.title}
+                  onChange={(e) =>
+                    setNewTask({ ...newTask, title: e.target.value })
+                  }
+                  placeholder="مثلاً: مراجعة خطة المشروع"
+                  className="w-full rounded-xl border bg-white px-4 py-3 text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="mb-2 block text-sm font-bold">
+                  وصف المهمة
+                </label>
+                <textarea
+                  rows={3}
+                  value={newTask.description}
+                  onChange={(e) =>
+                    setNewTask({ ...newTask, description: e.target.value })
+                  }
+                  placeholder="اكتب تفاصيل المهمة والمطلوب تنفيذه..."
+                  className="w-full rounded-xl border bg-white px-4 py-3 text-sm"
+                />
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label className="mb-2 block text-sm font-bold">
+                    المسؤول
+                  </label>
+                  <select
+                    value={newTask.assignedTo}
+                    onChange={(e) =>
+                      setNewTask({ ...newTask, assignedTo: e.target.value })
+                    }
+                    className="w-full rounded-xl border bg-white px-3 py-3 text-sm"
+                  >
+                    <option value="">بدون مسؤول</option>
+                    {members.map((member) => (
+                      <option key={member.id} value={member.id}>
+                        {member.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="mb-2 block text-sm font-bold">
+                    المشروع
+                  </label>
+                  <select
+                    value={newTask.projectId}
+                    onChange={(e) =>
+                      setNewTask({ ...newTask, projectId: e.target.value })
+                    }
+                    className="w-full rounded-xl border bg-white px-3 py-3 text-sm"
+                  >
+                    <option value="">بدون مشروع</option>
+                    {projects.map((project) => (
+                      <option key={project.id} value={project.id}>
+                        {project.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="mb-2 block text-sm font-bold">
+                    الأولوية
+                  </label>
+                  <select
+                    value={newTask.priority}
+                    onChange={(e) =>
+                      setNewTask({ ...newTask, priority: e.target.value })
+                    }
+                    className="w-full rounded-xl border bg-white px-3 py-3 text-sm"
+                  >
+                    <option>منخفضة</option>
+                    <option>متوسطة</option>
+                    <option>عالية</option>
+                    <option>عاجلة</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="mb-2 block text-sm font-bold">
+                    الحالة
+                  </label>
+                  <select
+                    value={newTask.status}
+                    onChange={(e) =>
+                      setNewTask({ ...newTask, status: e.target.value })
+                    }
+                    className="w-full rounded-xl border bg-white px-3 py-3 text-sm"
+                  >
+                    {taskStatuses.map((status) => (
+                      <option key={status}>{status}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="mb-2 block text-sm font-bold">
+                    موعد التسليم
+                  </label>
+                  <input
+                    type="date"
+                    value={newTask.dueDate}
+                    onChange={(e) =>
+                      setNewTask({ ...newTask, dueDate: e.target.value })
+                    }
+                    className="w-full rounded-xl border bg-white px-3 py-3 text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-2 pt-2">
+                <button
+                  type="submit"
+                  className="rounded-xl bg-emerald-600 px-6 py-3 text-sm font-bold text-white hover:bg-emerald-700"
+                >
+                  حفظ المهمة
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShowAddForm(false)}
+                  className="rounded-xl bg-slate-200 px-6 py-3 text-sm font-bold text-slate-700"
+                >
+                  إلغاء
+                </button>
+              </div>
+            </form>
+          )}
+
           <div className="mt-5 space-y-6">
+            {visibleUnassignedTasks.length > 0 && (
+              <div className="rounded-2xl border border-amber-200 bg-amber-50 p-5">
+                <h3 className="mb-4 font-black text-amber-900">
+                  المهام غير المسندة ({visibleUnassignedTasks.length})
+                </h3>
+
+                <div className="space-y-3">
+                  {visibleUnassignedTasks
+                    .filter(
+                      (task) => filter === "الكل" || task.status === filter
+                    )
+                    .map((task) => (
+                      <div
+                        key={task.id}
+                        className="rounded-xl border bg-white p-4"
+                      >
+                        <p className="font-bold">{task.title}</p>
+
+                        <p className="mt-1 text-xs text-slate-500">
+                          {task.description || "لا يوجد وصف"}
+                        </p>
+
+                        <div className="mt-3 flex flex-wrap items-center gap-2">
+                          <span
+                            className={`rounded-full px-3 py-1 text-xs font-bold ${getPriorityStyle(task.priority)}`}
+                          >
+                            الأولوية: {task.priority}
+                          </span>
+
+                          <span className="rounded-full bg-amber-100 px-3 py-1 text-xs">
+                            بدون مسؤول
+                          </span>
+
+                          <select
+                            value={task.status}
+                            onChange={(e) =>
+                              changeStatus(task.id, e.target.value)
+                            }
+                            className={`rounded-lg border px-3 py-2 text-xs font-bold ${getTaskStatusStyle(task.status)}`}
+                          >
+                            {taskStatuses.map((status) => (
+                              <option key={status}>{status}</option>
+                            ))}
+                          </select>
+
+                          {task.dueDate && (
+                            <span className="rounded-full bg-slate-100 px-3 py-1 text-xs">
+                              التسليم: {task.dueDate}
+                            </span>
+                          )}
+                        </div>
+
+                        {task.projectId != null && (
+                          <Link
+                            href={`/projects/${task.projectId}`}
+                            className="mt-3 inline-block text-xs font-bold text-blue-700 hover:underline"
+                          >
+                            فتح المشروع ←
+                          </Link>
+                        )}
+                      </div>
+                    ))}
+                </div>
+              </div>
+            )}
+
             {members.length === 0 ? (
               <div className="rounded-xl bg-slate-50 p-8 text-center">
                 <p className="font-bold text-slate-600">
                   لا يوجد أعضاء في الفريق حتى الآن.
+                </p>
+                <p className="mt-2 text-sm text-slate-500">
+                  يمكنك إنشاء مهام بدون مسؤول، أو إضافة أعضاء للفريق لإسناد المهام إليهم.
                 </p>
                 <Link
                   href="/team"
@@ -308,13 +600,10 @@ export default function TeamTasksPage() {
               </div>
             ) : (
               members.map((member) => {
-                const allMemberTasks = assignedTasks.filter(
-                  (task) => task.assignedTo === member.id
-                );
+                const allMemberTasks = assignedTasksForMember(tasks, member.id);
 
                 const memberTasks = allMemberTasks.filter(
-                  (task) =>
-                    filter === "الكل" || task.status === filter
+                  (task) => filter === "الكل" || task.status === filter
                 );
 
                 const memberCompleted = allMemberTasks.filter(
@@ -377,18 +666,14 @@ export default function TeamTasksPage() {
                       </div>
 
                       <div className="rounded-xl bg-blue-50 p-3 text-center">
-                        <p className="text-xs text-blue-700">
-                          قيد التنفيذ
-                        </p>
+                        <p className="text-xs text-blue-700">قيد التنفيذ</p>
                         <p className="mt-1 text-xl font-black text-blue-800">
                           {memberInProgress}
                         </p>
                       </div>
 
                       <div className="rounded-xl bg-emerald-50 p-3 text-center">
-                        <p className="text-xs text-emerald-700">
-                          مكتملة
-                        </p>
+                        <p className="text-xs text-emerald-700">مكتملة</p>
                         <p className="mt-1 text-xl font-black text-emerald-800">
                           {memberCompleted}
                         </p>
@@ -564,9 +849,13 @@ export default function TeamTasksPage() {
         </section>
 
         <footer className="pb-4 text-center text-xs text-slate-400">
-          Mohamed OS · متابعة الفريق والأوصاف · الإصدار 1.2
+          Mohamed OS · إدارة ومتابعة المهام · الإصدار 1.3
         </footer>
       </div>
     </main>
   );
+}
+
+function assignedTasksForMember(tasks: Task[], memberId: number) {
+  return tasks.filter((task) => task.assignedTo === memberId);
 }
